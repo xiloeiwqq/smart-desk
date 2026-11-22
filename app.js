@@ -21,14 +21,85 @@ const TEMPLATES = {
   },
 };
 
+const SUBJECTS = {
+  physics: {
+    label: "Физика",
+    mark: "Ф",
+    placeholder: "Например: тело движется равноускоренно из состояния покоя с ускорением 2 м/с². Какой путь оно пройдёт за 5 с?",
+    example: "Тело движется равноускоренно из состояния покоя с ускорением 2 м/с². Какой путь оно пройдёт за 5 с?",
+  },
+  chemistry: {
+    label: "Химия",
+    mark: "Х",
+    placeholder: "Например: какова масса 0,5 моль воды H₂O?",
+    example: "Какова масса 0,5 моль воды H₂O?",
+  },
+  math: {
+    label: "Математика",
+    mark: "М",
+    placeholder: "Например: решите уравнение x² − 5x + 6 = 0.",
+    example: "Решите уравнение x² − 5x + 6 = 0.",
+  },
+  informatics: {
+    label: "Информатика",
+    mark: "И",
+    placeholder: "Например: сколько единиц в двоичной записи числа 2026?",
+    example: "Сколько единиц в двоичной записи числа 2026?",
+  },
+};
+
 const dom = {
   presentation: $("#presentation"),
   inputScreen: $("#inputScreen"),
   graphScreen: $("#graphScreen"),
+  freeScreen: $("#freeScreen"),
+  freeModeButton: $("#freeModeButton"),
+  freeStatus: $("#freeStatus"),
+  freeStatusText: $("#freeStatusText"),
+  freeSubjectButton: $("#freeSubjectButton"),
+  freeSubjectMark: $("#freeSubjectMark"),
+  freeSubjectName: $("#freeSubjectName"),
+  freeTaskButton: $("#freeTaskButton"),
+  freeHintButton: $("#freeHintButton"),
+  freeToolsButton: $("#freeToolsButton"),
+  subjectDialog: $("#subjectDialog"),
+  taskDialog: $("#taskDialog"),
+  hintDialog: $("#hintDialog"),
+  freeToolsDialog: $("#freeToolsDialog"),
+  hintBody: $("#hintBody"),
+  subjectMenu: $("#subjectMenu"),
+  taskInput: $("#taskInput"),
+  taskCounter: $("#taskCounter"),
+  taskExampleButton: $("#taskExampleButton"),
+  freeResetButton: $("#freeResetButton"),
+  hintButton: $("#hintButton"),
+  hintTaskButton: $("#hintTaskButton"),
+  hintButtonHint: $("#hintButtonHint"),
+  hintBadge: $("#hintBadge"),
+  hintEmpty: $("#hintEmpty"),
+  hintEmptyTitle: $("#hintEmptyTitle"),
+  hintEmptyCopy: $("#hintEmptyCopy"),
+  hintResult: $("#hintResult"),
+  hintTopic: $("#hintTopic"),
+  hintGivenSection: $("#hintGivenSection"),
+  hintGiven: $("#hintGiven"),
+  hintSteps: $("#hintSteps"),
+  hintFormulaSection: $("#hintFormulaSection"),
+  hintFormula: $("#hintFormula"),
+  hintAnswer: $("#hintAnswer"),
+  hintNote: $("#hintNote"),
+  freeCanvas: $("#freeCanvas"),
+  freeCanvasPlaceholder: $("#freeCanvasPlaceholder"),
+  freeEraserButton: $("#freeEraserButton"),
+  freeUndoButton: $("#freeUndoButton"),
+  freeClearButton: $("#freeClearButton"),
+  freeStrokeCount: $("#freeStrokeCount"),
+  modeProgress: $(".mode-progress"),
   systemPill: $("#systemPill"),
   systemText: $("#systemText"),
   writeCanvas: $("#writeCanvas"),
   writePlaceholder: $("#writePlaceholder"),
+  writeEraserButton: $("#writeEraserButton"),
   penState: $("#penState"),
   undoButton: $("#undoButton"),
   clearButton: $("#clearButton"),
@@ -76,6 +147,7 @@ const coefficientOutputs = {
 const state = {
   strokes: [],
   activeStrokes: new Map(),
+  hasInk: false,
   confirmed: false,
   points: [],
   graphResponse: null,
@@ -92,12 +164,23 @@ const state = {
   ocrController: null,
   plotController: null,
   ocrReady: false,
+  hintReady: false,
+  subject: "physics",
+  hintController: null,
+  hintSequence: 0,
+  hintLoading: false,
+  hintData: null,
+  freeStrokes: [],
+  freeActiveStrokes: new Map(),
+  freeHasInk: false,
   toastTimer: null,
   plotTimer: null,
 };
 
-const writeContext = dom.writeCanvas.getContext("2d", { alpha: false });
+const ERASER_RADIUS = 13;
+const writeContext = dom.writeCanvas.getContext("2d", { willReadFrequently: true });
 const graphContext = dom.graphCanvas.getContext("2d");
+const freeContext = dom.freeCanvas.getContext("2d", { willReadFrequently: true });
 
 
 function formatNumber(value) {
@@ -176,12 +259,26 @@ function setProgress(step) {
 
 
 function showScreen(screen) {
-  const showGraph = screen === "graph";
-  dom.presentation.dataset.screen = showGraph ? "graph" : "input";
-  dom.inputScreen.toggleAttribute("inert", showGraph);
+  const target = screen === "graph" || screen === "free" ? screen : "input";
+  const showInput = target === "input";
+  const showGraph = target === "graph";
+  const showFree = target === "free";
+  dom.presentation.dataset.screen = target;
+  dom.inputScreen.toggleAttribute("inert", !showInput);
   dom.graphScreen.toggleAttribute("inert", !showGraph);
-  dom.inputScreen.setAttribute("aria-hidden", String(showGraph));
+  dom.freeScreen.toggleAttribute("inert", !showFree);
+  dom.inputScreen.setAttribute("aria-hidden", String(!showInput));
   dom.graphScreen.setAttribute("aria-hidden", String(!showGraph));
+  dom.freeScreen.setAttribute("aria-hidden", String(!showFree));
+  dom.modeProgress.classList.toggle("is-hidden", showFree);
+  dom.modeProgress.setAttribute("aria-hidden", String(showFree));
+  dom.freeModeButton.classList.toggle("is-active", showFree);
+  dom.freeModeButton.setAttribute("aria-pressed", String(showFree));
+  $("span", dom.freeModeButton).textContent = showFree ? "К формуле" : "Свободный режим";
+  dom.freeModeButton.setAttribute(
+    "aria-label",
+    showFree ? "Вернуться к формуле" : "Открыть свободный режим с подсказками",
+  );
   if (showGraph) {
     window.requestAnimationFrame(resizeGraphCanvas);
     window.setTimeout(resizeGraphCanvas, 740);
@@ -231,7 +328,7 @@ function invalidateConfirmation({ clear = true, advance = true } = {}) {
   clearTimeout(state.plotTimer);
   setConfirmed(false);
   if (clear) clearGraph();
-  setProgress(state.strokes.length ? 2 : 1);
+  setProgress(state.hasInk ? 2 : 1);
 }
 
 
@@ -284,91 +381,195 @@ function updateCoefficientUI() {
 }
 
 
-function canvasPoint(event) {
-  const rect = dom.writeCanvas.getBoundingClientRect();
+function canvasPoint(canvas, event) {
+  const rect = canvas.getBoundingClientRect();
   return {
-    x: (event.clientX - rect.left) * (dom.writeCanvas.width / rect.width),
-    y: (event.clientY - rect.top) * (dom.writeCanvas.height / rect.height),
+    x: (event.clientX - rect.left) * (canvas.width / rect.width),
+    y: (event.clientY - rect.top) * (canvas.height / rect.height),
     pressure: event.pointerType === "mouse" ? 0.5 : Math.max(0.18, event.pressure || 0.5),
   };
 }
 
 
-function renderWriting() {
-  writeContext.fillStyle = "#f8faf5";
-  writeContext.fillRect(0, 0, dom.writeCanvas.width, dom.writeCanvas.height);
-  writeContext.lineCap = "round";
-  writeContext.lineJoin = "round";
-  writeContext.strokeStyle = "#10261e";
+function strokeLabel(count) {
+  return count === 0 ? "Холст пуст" : `${count} ${count === 1 ? "штрих" : count < 5 ? "штриха" : "штрихов"}`;
+}
 
-  for (const stroke of state.strokes) {
-    if (!stroke.length) continue;
-    if (stroke.length === 1) {
-      const point = stroke[0];
-      writeContext.beginPath();
-      writeContext.arc(point.x, point.y, 3.5, 0, Math.PI * 2);
-      writeContext.fillStyle = "#10261e";
-      writeContext.fill();
-      continue;
-    }
-    for (let index = 1; index < stroke.length; index += 1) {
-      const previous = stroke[index - 1];
-      const current = stroke[index];
-      writeContext.beginPath();
-      writeContext.lineWidth = 4.5 + current.pressure * 4;
-      writeContext.moveTo(previous.x, previous.y);
-      writeContext.lineTo(current.x, current.y);
-      writeContext.stroke();
+
+function toggleEraser(canvas, button) {
+  const active = canvas.classList.toggle("is-erasing");
+  button.setAttribute("aria-pressed", String(active));
+}
+
+
+function startCanvasStroke(canvas, event, activeStrokes, strokes, hasInk) {
+  if (event.button !== 0 || activeStrokes.has(event.pointerId)) return;
+  const isErasing = canvas.classList.contains("is-erasing");
+  if (isErasing && !hasInk) return;
+  event.preventDefault();
+  canvas.setPointerCapture(event.pointerId);
+  const stroke = { points: [canvasPoint(canvas, event)] };
+  if (isErasing) {
+    stroke.eraserScale = {
+      x: canvas.width / canvas.clientWidth,
+      y: canvas.height / canvas.clientHeight,
+    };
+  }
+  activeStrokes.set(event.pointerId, stroke);
+  strokes.push(stroke);
+  return stroke;
+}
+
+
+function appendCanvasStroke(canvas, event, activeStrokes) {
+  const stroke = activeStrokes.get(event.pointerId);
+  if (!stroke) return false;
+  event.preventDefault();
+  const samples = event.getCoalescedEvents?.();
+  const pointCount = stroke.points.length;
+  let last = stroke.points.at(-1);
+  for (const sample of samples?.length ? samples : [event]) {
+    const point = canvasPoint(canvas, sample);
+    if (point.x === last.x && point.y === last.y) continue;
+    stroke.points.push(point);
+    last = point;
+  }
+  return stroke.points.length !== pointCount;
+}
+
+
+function finishCanvasStroke(canvas, event, activeStrokes) {
+  const stroke = activeStrokes.get(event.pointerId);
+  if (!stroke) return false;
+  activeStrokes.delete(event.pointerId);
+  if (event.type === "pointerup") {
+    const last = stroke.points.at(-1);
+    const end = canvasPoint(canvas, event);
+    if (end.x !== last.x || end.y !== last.y) {
+      stroke.points.push({ ...end, pressure: last.pressure });
     }
   }
+  return true;
+}
 
-  const count = state.strokes.length;
-  dom.writePlaceholder.classList.toggle("is-hidden", count > 0);
-  dom.undoButton.disabled = count === 0;
-  dom.clearButton.disabled = count === 0;
-  dom.recognizeButton.disabled = count === 0;
-  dom.strokeCount.textContent = count === 0 ? "Холст пуст" : `${count} ${count === 1 ? "штрих" : count < 5 ? "штриха" : "штрихов"}`;
+
+function paintErasure(context, points, scale) {
+  context.save();
+  context.globalCompositeOperation = "destination-out";
+  context.scale(scale.x, scale.y);
+  context.beginPath();
+  const first = points[0];
+  if (points.length === 1) {
+    context.arc(first.x / scale.x, first.y / scale.y, ERASER_RADIUS, 0, Math.PI * 2);
+    context.fill();
+  } else {
+    context.lineWidth = ERASER_RADIUS * 2;
+    context.moveTo(first.x / scale.x, first.y / scale.y);
+    for (let index = 1; index < points.length; index += 1) {
+      const point = points[index];
+      context.lineTo(point.x / scale.x, point.y / scale.y);
+    }
+    context.stroke();
+  }
+  context.restore();
+}
+
+
+function paintDrawing(context, strokes, color, dotRadius, lineWidth, pressureWidth) {
+  const { width, height } = context.canvas;
+  context.clearRect(0, 0, width, height);
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.strokeStyle = color;
+  context.fillStyle = color;
+  let penCount = 0;
+
+  for (const { points, eraserScale } of strokes) {
+    if (eraserScale) {
+      paintErasure(context, points, eraserScale);
+      continue;
+    }
+    penCount += 1;
+    if (points.length === 1) {
+      context.beginPath();
+      context.arc(points[0].x, points[0].y, dotRadius, 0, Math.PI * 2);
+      context.fill();
+      continue;
+    }
+    for (let index = 1; index < points.length; index += 1) {
+      const previous = points[index - 1];
+      const current = points[index];
+      context.beginPath();
+      context.lineWidth = lineWidth + current.pressure * pressureWidth;
+      context.moveTo(previous.x, previous.y);
+      context.lineTo(current.x, current.y);
+      context.stroke();
+    }
+  }
+  return penCount;
+}
+
+
+function hasVisibleInk(context) {
+  const { width, height } = context.canvas;
+  const pixels = context.getImageData(0, 0, width, height).data;
+  for (let alpha = 3; alpha < pixels.length; alpha += 4) {
+    if (pixels[alpha] !== 0) return true;
+  }
+  return false;
+}
+
+
+function updatePenState() {
+  const active = [...state.activeStrokes.values()].at(-1);
+  dom.penState.classList.toggle("is-drawing", Boolean(active));
+  let label = dom.writeCanvas.classList.contains("is-erasing") ? "Ластик готов" : "Перо готово";
+  if (active) label = active.eraserScale ? "Стираем…" : "Рисуем…";
+  dom.penState.lastChild.textContent = ` ${label}`;
+}
+
+
+function renderWriting(checkInk = true) {
+  const count = paintDrawing(writeContext, state.strokes, "#10261e", 3.5, 4.5, 4);
+  const hasErasure = count !== state.strokes.length;
+  if (!hasErasure) state.hasInk = count > 0;
+  else if (checkInk) state.hasInk = hasVisibleInk(writeContext);
+  const hasActions = state.strokes.length > 0;
+  dom.writePlaceholder.classList.toggle("is-hidden", state.hasInk);
+  dom.undoButton.disabled = !hasActions || state.activeStrokes.size > 0;
+  dom.clearButton.disabled = !hasActions;
+  dom.recognizeButton.disabled = !state.hasInk || state.activeStrokes.size > 0
+    || dom.recognizeButton.classList.contains("is-loading");
+  dom.strokeCount.textContent = state.hasInk && hasErasure ? "Есть запись" : strokeLabel(state.hasInk ? count : 0);
 }
 
 
 function beginStroke(event) {
-  if (event.button !== undefined && event.button !== 0) return;
-  if (state.activeStrokes.has(event.pointerId)) return;
-  event.preventDefault();
-  dom.writeCanvas.setPointerCapture(event.pointerId);
-  const stroke = [canvasPoint(event)];
-  state.activeStrokes.set(event.pointerId, stroke);
-  state.strokes.push(stroke);
+  const stroke = startCanvasStroke(dom.writeCanvas, event, state.activeStrokes, state.strokes, state.hasInk);
+  if (!stroke) return;
+  if (!stroke.eraserScale) state.hasInk = true;
   state.inputRevision += 1;
   if (state.ocrController) state.ocrController.abort();
   invalidateConfirmation();
-  dom.penState.classList.add("is-drawing");
-  dom.penState.lastChild.textContent = " Рисуем…";
-  renderWriting();
+  updatePenState();
+  renderWriting(false);
 }
 
 
 function extendStroke(event) {
-  const stroke = state.activeStrokes.get(event.pointerId);
-  if (!stroke) return;
-  event.preventDefault();
-  const samples = event.getCoalescedEvents ? event.getCoalescedEvents() : [event];
-  for (const sample of samples) stroke.push(canvasPoint(sample));
-  renderWriting();
+  if (appendCanvasStroke(dom.writeCanvas, event, state.activeStrokes)) renderWriting(false);
 }
 
 
 function endStroke(event) {
-  if (!state.activeStrokes.delete(event.pointerId)) return;
-  const isDrawing = state.activeStrokes.size > 0;
-  dom.penState.classList.toggle("is-drawing", isDrawing);
-  dom.penState.lastChild.textContent = isDrawing ? " Рисуем…" : " Перо готово";
+  if (!finishCanvasStroke(dom.writeCanvas, event, state.activeStrokes)) return;
+  updatePenState();
   renderWriting();
 }
 
 
 function undoStroke() {
-  if (!state.strokes.length) return;
+  if (dom.undoButton.disabled) return;
   state.strokes.pop();
   state.inputRevision += 1;
   if (state.ocrController) state.ocrController.abort();
@@ -385,8 +586,7 @@ function clearWriting(invalidate = true) {
   }
   state.strokes = [];
   state.activeStrokes.clear();
-  dom.penState.classList.remove("is-drawing");
-  dom.penState.lastChild.textContent = " Перо готово";
+  updatePenState();
   state.inputRevision += 1;
   if (state.ocrController) state.ocrController.abort();
   if (invalidate) invalidateConfirmation();
@@ -417,7 +617,7 @@ async function postJSON(url, body, signal) {
 
 
 async function recognizeWriting() {
-  if (!state.strokes.length) {
+  if (!state.hasInk) {
     showToast("Сначала напишите формулу на доске.", "error");
     return;
   }
@@ -434,7 +634,14 @@ async function recognizeWriting() {
   dom.ocrButtonHint.textContent = "это может занять несколько секунд";
 
   try {
-    const image = dom.writeCanvas.toDataURL("image/png").split(",")[1];
+    const snapshot = document.createElement("canvas");
+    snapshot.width = dom.writeCanvas.width;
+    snapshot.height = dom.writeCanvas.height;
+    const context = snapshot.getContext("2d", { alpha: false });
+    context.fillStyle = "#f8faf5";
+    context.fillRect(0, 0, snapshot.width, snapshot.height);
+    context.drawImage(dom.writeCanvas, 0, 0);
+    const image = snapshot.toDataURL("image/png").split(",")[1];
     const result = await postJSON(
       "/api/recognize",
       { request_id: requestId, image_base64: image },
@@ -466,7 +673,7 @@ async function recognizeWriting() {
       dom.ocrButtonHint.textContent = state.ocrReady
         ? "локальная модель · данные не покидают компьютер"
         : "ручной ввод доступен без модели";
-      dom.recognizeButton.disabled = state.strokes.length === 0;
+      dom.recognizeButton.disabled = !state.hasInk || state.activeStrokes.size > 0;
     }
   }
 }
@@ -716,6 +923,7 @@ function hideGraphTooltip() {
 
 async function checkSystem() {
   dom.systemPill.className = "system-pill";
+  updateFreeStatus(null, "Проверка помощника…");
   try {
     const healthResponse = await fetch("/api/health", { cache: "no-store" });
     if (!healthResponse.ok) throw new Error("health");
@@ -723,6 +931,7 @@ async function checkSystem() {
     if (!ocrResponse.ok) throw new Error("ocr-status");
     const ocr = await ocrResponse.json();
     state.ocrReady = Boolean(ocr.available && ocr.model_ready);
+    state.hintReady = Boolean(ocr.available && (ocr.text_model_ready ?? ocr.model_ready));
     if (state.ocrReady) {
       dom.systemPill.classList.add("is-ready");
       dom.systemText.textContent = "OCR готов";
@@ -732,10 +941,26 @@ async function checkSystem() {
       dom.systemText.textContent = ocr.available ? "Нужна OCR-модель" : "Ручной режим";
       dom.ocrButtonHint.textContent = ocr.available ? "загрузите модель для распознавания" : "ручной ввод доступен без модели";
     }
+    if (state.hintReady) {
+      updateFreeStatus("ready", "Помощник готов");
+      dom.hintButtonHint.textContent = "локальная модель разберёт условие";
+    } else {
+      updateFreeStatus(
+        ocr.available ? "partial" : "error",
+        ocr.available ? "Нужна модель для подсказок" : "Ollama не запущена",
+      );
+      dom.hintButtonHint.textContent = ocr.available
+        ? "загрузите модель для подсказок"
+        : "запустите Ollama для подсказок";
+    }
   } catch {
+    state.ocrReady = false;
+    state.hintReady = false;
     dom.systemPill.classList.add("is-error");
     dom.systemText.textContent = "Сервер недоступен";
     dom.ocrButtonHint.textContent = "проверьте локальный сервер";
+    updateFreeStatus("error", "Сервер недоступен");
+    dom.hintButtonHint.textContent = "проверьте локальный сервер";
   }
 }
 
@@ -760,14 +985,387 @@ function resetSession() {
 }
 
 
+function resizeFreeCanvas() {
+  const { clientWidth, clientHeight } = dom.freeCanvas;
+  if (!clientWidth || !clientHeight) return;
+  const scale = Math.min(window.devicePixelRatio || 1, 2);
+  const width = Math.round(clientWidth * scale);
+  const height = Math.round(clientHeight * scale);
+  if (dom.freeCanvas.width === width && dom.freeCanvas.height === height) return;
+  const scaleX = width / dom.freeCanvas.width;
+  const scaleY = height / dom.freeCanvas.height;
+  for (const { points, eraserScale } of state.freeStrokes) {
+    for (const point of points) {
+      point.x *= scaleX;
+      point.y *= scaleY;
+    }
+    if (eraserScale) {
+      eraserScale.x *= scaleX;
+      eraserScale.y *= scaleY;
+    }
+  }
+  dom.freeCanvas.width = width;
+  dom.freeCanvas.height = height;
+  renderFreeWriting();
+}
+
+
+function renderFreeWriting(checkInk = true) {
+  const scale = dom.freeCanvas.width / dom.freeCanvas.clientWidth;
+  const count = paintDrawing(freeContext, state.freeStrokes, "#16352b", 2.6 * scale, 3.4 * scale, 3.4 * scale);
+  const hasErasure = count !== state.freeStrokes.length;
+  if (!hasErasure) state.freeHasInk = count > 0;
+  else if (checkInk) state.freeHasInk = hasVisibleInk(freeContext);
+  const hasActions = state.freeStrokes.length > 0;
+  dom.freeCanvasPlaceholder.classList.toggle("is-hidden", state.freeHasInk);
+  dom.freeUndoButton.disabled = !hasActions || state.freeActiveStrokes.size > 0;
+  dom.freeClearButton.disabled = !hasActions;
+  dom.freeStrokeCount.textContent = state.freeHasInk && hasErasure ? "Есть запись" : strokeLabel(state.freeHasInk ? count : 0);
+}
+
+
+function beginFreeStroke(event) {
+  const stroke = startCanvasStroke(dom.freeCanvas, event, state.freeActiveStrokes, state.freeStrokes, state.freeHasInk);
+  if (!stroke) return;
+  if (!stroke.eraserScale) state.freeHasInk = true;
+  renderFreeWriting(false);
+}
+
+
+function extendFreeStroke(event) {
+  if (appendCanvasStroke(dom.freeCanvas, event, state.freeActiveStrokes)) renderFreeWriting(false);
+}
+
+
+function endFreeStroke(event) {
+  if (!finishCanvasStroke(dom.freeCanvas, event, state.freeActiveStrokes)) return;
+  renderFreeWriting();
+}
+
+
+function undoFreeStroke() {
+  if (dom.freeUndoButton.disabled) return;
+  state.freeStrokes.pop();
+  renderFreeWriting();
+}
+
+
+function clearFreeWriting() {
+  for (const pointerId of state.freeActiveStrokes.keys()) {
+    if (dom.freeCanvas.hasPointerCapture(pointerId)) {
+      dom.freeCanvas.releasePointerCapture(pointerId);
+    }
+  }
+  state.freeStrokes = [];
+  state.freeActiveStrokes.clear();
+  renderFreeWriting();
+}
+
+
+function updateTaskCounter() {
+  dom.taskCounter.textContent = `${dom.taskInput.value.length} / 2000`;
+  const task = dom.taskInput.value.trim().replace(/\s+/g, " ");
+  dom.freeTaskButton.classList.toggle("has-task", Boolean(task));
+  dom.freeTaskButton.title = (task.length > 80 ? `${task.slice(0, 80)}…` : task) || "Добавить условие задачи";
+}
+
+
+function updateHintSummary(text) {
+  dom.freeHintButton.classList.toggle("has-result", Boolean(state.hintData));
+  dom.freeHintButton.title = text;
+}
+
+
+function openBoardDialog(dialog, focusTarget) {
+  if (dialog.open) return;
+  dialog.showModal();
+  focusTarget?.focus();
+}
+
+
+function updateHintButton() {
+  const hasTask = dom.taskInput.value.trim().length >= 8;
+  dom.hintButton.hidden = !hasTask;
+  dom.hintButton.disabled = state.hintLoading || !hasTask;
+  dom.hintTaskButton.hidden = hasTask;
+  dom.freeHintButton.classList.toggle("is-loading", state.hintLoading);
+}
+
+
+function restoreHintButton() {
+  state.hintLoading = false;
+  dom.hintButton.classList.remove("is-loading");
+  $("strong", dom.hintButton).textContent = "Получить подсказку";
+  dom.hintButtonHint.textContent = state.hintReady
+    ? "локальная модель разберёт условие"
+    : "нужна локальная модель";
+  updateHintButton();
+}
+
+
+function resetHintPanel(
+  title = "Помощник готов помочь",
+  copy = "Опишите условие задачи, чтобы получить пошаговый разбор.",
+) {
+  state.hintData = null;
+  dom.hintResult.hidden = true;
+  dom.hintEmpty.classList.remove("is-hidden", "is-loading");
+  dom.hintEmptyTitle.textContent = title;
+  dom.hintEmptyCopy.textContent = copy;
+  dom.hintBadge.className = "candidate-badge";
+  dom.hintBadge.textContent = "Ожидание";
+  dom.hintTopic.textContent = "";
+  dom.hintGiven.replaceChildren();
+  dom.hintSteps.replaceChildren();
+  dom.hintFormula.textContent = "";
+  dom.hintFormulaSection.hidden = false;
+  dom.hintGivenSection.hidden = false;
+  dom.hintAnswer.textContent = "";
+  dom.hintNote.textContent = "";
+  dom.hintNote.hidden = true;
+  updateHintSummary("Получить подсказку");
+}
+
+
+function cancelHint({ clear = false } = {}) {
+  if (state.hintController) state.hintController.abort();
+  state.hintController = null;
+  state.hintSequence += 1;
+  if (state.hintLoading) restoreHintButton();
+  if (clear) resetHintPanel();
+}
+
+
+function selectSubject(subject) {
+  const item = SUBJECTS[subject];
+  if (!item) return;
+  const changed = state.subject !== subject;
+  state.subject = subject;
+  $$(".subject-card", dom.subjectMenu).forEach((button) => {
+    const selected = button.dataset.subject === subject;
+    button.classList.toggle("is-selected", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+  dom.freeSubjectButton.dataset.subject = subject;
+  dom.freeSubjectMark.textContent = item.mark;
+  dom.freeSubjectName.textContent = item.label;
+  dom.freeSubjectButton.setAttribute("aria-label", `Предмет: ${item.label.toLowerCase()}`);
+  dom.taskInput.placeholder = item.placeholder;
+  if (changed) cancelHint({ clear: true });
+  if (dom.subjectDialog.open) dom.subjectDialog.close();
+}
+
+
+function fillHintList(element, items, emptyText) {
+  element.replaceChildren();
+  const values = items.length ? items : [emptyText];
+  for (const value of values) {
+    const item = document.createElement("li");
+    item.textContent = value;
+    element.append(item);
+  }
+}
+
+
+function renderHint(result) {
+  state.hintData = result;
+  dom.hintEmpty.classList.add("is-hidden");
+  dom.hintEmpty.classList.remove("is-loading");
+  dom.hintResult.hidden = false;
+  dom.hintBadge.className = "candidate-badge is-ocr";
+  dom.hintBadge.textContent = result.subject_label || SUBJECTS[state.subject]?.label || "Готово";
+  dom.hintTopic.textContent = result.topic || "Задача";
+  fillHintList(
+    dom.hintGiven,
+    Array.isArray(result.given) ? result.given : [],
+    "В условии нет явных числовых данных.",
+  );
+  fillHintList(
+    dom.hintSteps,
+    Array.isArray(result.hints) ? result.hints : [],
+    "Модель не вернула шаги. Уточните условие и попробуйте снова.",
+  );
+  dom.hintGivenSection.hidden = false;
+  dom.hintFormula.textContent = result.formula || "";
+  dom.hintFormulaSection.hidden = !result.formula;
+  dom.hintAnswer.textContent = result.answer || "Модель не привела итоговый ответ.";
+  dom.hintNote.textContent = result.note || "";
+  dom.hintNote.hidden = !result.note;
+  dom.hintResult.scrollTop = 0;
+  dom.hintBody.scrollTop = 0;
+  updateHintSummary(result.topic ? `Разбор: ${result.topic}` : "Разбор готов");
+}
+
+
+function showHintLoading() {
+  dom.hintResult.hidden = true;
+  dom.hintEmpty.classList.remove("is-hidden");
+  dom.hintEmpty.classList.add("is-loading");
+  dom.hintEmptyTitle.textContent = "Разбираю условие…";
+  dom.hintEmptyCopy.textContent = "Локальная модель определяет тип задачи и готовит шаги решения.";
+  dom.hintBadge.className = "candidate-badge is-ocr";
+  dom.hintBadge.textContent = "Анализ…";
+  updateHintSummary("Разбираю условие…");
+}
+
+
+function showHintError(error) {
+  state.hintData = null;
+  dom.hintResult.hidden = true;
+  dom.hintEmpty.classList.remove("is-hidden", "is-loading");
+  dom.hintBadge.className = "candidate-badge";
+  dom.hintBadge.textContent = "Ошибка";
+  dom.hintEmptyTitle.textContent = "Не удалось получить подсказку";
+  const suffix = error.code === "HINT_RESPONSE_INVALID" ? " Попробуйте переформулировать условие." : "";
+  dom.hintEmptyCopy.textContent = `${error.message}${suffix}`;
+  updateHintSummary("Повторить попытку");
+}
+
+
+async function requestHint() {
+  const task = dom.taskInput.value.trim();
+  if (task.length < 8) {
+    showToast("Опишите задачу подробнее — минимум 8 символов.", "error");
+    openBoardDialog(dom.taskDialog, dom.taskInput);
+    return;
+  }
+
+  openBoardDialog(dom.hintDialog);
+  if (state.hintLoading) return;
+
+  if (state.hintController) state.hintController.abort();
+  state.hintController = new AbortController();
+  const sequence = ++state.hintSequence;
+  const requestId = `hint-${Date.now()}-${sequence}`;
+  const controller = state.hintController;
+
+  state.hintLoading = true;
+  updateHintButton();
+  dom.hintButton.classList.add("is-loading");
+  $("strong", dom.hintButton).textContent = "Разбираю задачу…";
+  dom.hintButtonHint.textContent = "это может занять несколько секунд";
+  showHintLoading();
+
+  try {
+    const result = await postJSON(
+      "/api/hint",
+      { request_id: requestId, subject: state.subject, task },
+      controller.signal,
+    );
+    if (sequence !== state.hintSequence || result.request_id !== requestId) return;
+    renderHint(result);
+    showToast(`Задача определена: ${result.topic}. Проверьте шаги решения.`, "info", 5200);
+  } catch (error) {
+    if (sequence === state.hintSequence && error.name !== "AbortError") {
+      showHintError(error);
+      showToast(error.message, "error", 6500);
+    }
+  } finally {
+    if (sequence === state.hintSequence) {
+      state.hintController = null;
+      restoreHintButton();
+    }
+  }
+}
+
+
+function resetFreeTask() {
+  dom.freeToolsDialog.close();
+  cancelHint({ clear: true });
+  dom.taskInput.value = "";
+  updateTaskCounter();
+  updateHintButton();
+  clearFreeWriting();
+  openBoardDialog(dom.taskDialog, dom.taskInput);
+  showToast("Новая задача. Опишите условие.");
+}
+
+
+function fillTaskExample() {
+  dom.taskInput.value = SUBJECTS[state.subject].example;
+  cancelHint({ clear: true });
+  updateTaskCounter();
+  updateHintButton();
+  dom.taskInput.focus();
+}
+
+
+function updateFreeStatus(mode, text) {
+  dom.freeStatus.className = "free-status";
+  if (mode) dom.freeStatus.classList.add(`is-${mode}`);
+  dom.freeStatusText.textContent = text;
+}
+
+
 dom.writeCanvas.addEventListener("pointerdown", beginStroke);
 dom.writeCanvas.addEventListener("pointermove", extendStroke);
 dom.writeCanvas.addEventListener("pointerup", endStroke);
 dom.writeCanvas.addEventListener("pointercancel", endStroke);
 dom.writeCanvas.addEventListener("lostpointercapture", endStroke);
+dom.writeEraserButton.addEventListener("click", () => {
+  toggleEraser(dom.writeCanvas, dom.writeEraserButton);
+  updatePenState();
+});
 dom.undoButton.addEventListener("click", undoStroke);
 dom.clearButton.addEventListener("click", () => clearWriting(true));
 dom.recognizeButton.addEventListener("click", recognizeWriting);
+
+dom.freeCanvas.addEventListener("pointerdown", beginFreeStroke);
+dom.freeCanvas.addEventListener("pointermove", extendFreeStroke);
+dom.freeCanvas.addEventListener("pointerup", endFreeStroke);
+dom.freeCanvas.addEventListener("pointercancel", endFreeStroke);
+dom.freeCanvas.addEventListener("lostpointercapture", endFreeStroke);
+dom.freeEraserButton.addEventListener("click", () => toggleEraser(dom.freeCanvas, dom.freeEraserButton));
+dom.freeUndoButton.addEventListener("click", undoFreeStroke);
+dom.freeClearButton.addEventListener("click", clearFreeWriting);
+
+dom.subjectMenu.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-subject]");
+  if (button) selectSubject(button.dataset.subject);
+});
+
+dom.taskInput.addEventListener("input", () => {
+  updateTaskCounter();
+  updateHintButton();
+  if (state.hintLoading || !dom.hintResult.hidden) cancelHint({ clear: true });
+});
+
+dom.taskExampleButton.addEventListener("click", fillTaskExample);
+dom.freeResetButton.addEventListener("click", resetFreeTask);
+dom.hintButton.addEventListener("click", requestHint);
+dom.hintTaskButton.addEventListener("click", () => {
+  dom.hintDialog.close();
+  openBoardDialog(dom.taskDialog, dom.taskInput);
+});
+
+dom.freeSubjectButton.addEventListener("click", () => {
+  openBoardDialog(dom.subjectDialog);
+});
+dom.freeTaskButton.addEventListener("click", () => {
+  openBoardDialog(dom.taskDialog, dom.taskInput);
+});
+dom.freeHintButton.addEventListener("click", () => {
+  if (!dom.hintButton.hidden && !state.hintData && !state.hintLoading) requestHint();
+  else openBoardDialog(dom.hintDialog);
+});
+dom.freeToolsButton.addEventListener("click", () => {
+  openBoardDialog(dom.freeToolsDialog);
+});
+
+for (const dialog of [dom.subjectDialog, dom.taskDialog, dom.hintDialog, dom.freeToolsDialog]) {
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+}
+
+dom.freeModeButton.addEventListener("click", () => {
+  if (dom.presentation.dataset.screen === "free") {
+    showScreen("input");
+    setProgress(state.hasInk ? 2 : 1);
+    return;
+  }
+  showScreen("free");
+});
 
 dom.templateList.addEventListener("click", (event) => {
   const button = event.target.closest("[data-template]");
@@ -833,20 +1431,32 @@ document.addEventListener("fullscreenchange", () => {
 
 document.addEventListener("keydown", (event) => {
   const modifier = event.ctrlKey || event.metaKey;
-  if (modifier && event.key.toLowerCase() === "z" && document.activeElement !== dom.formulaInput) {
+  const screen = dom.presentation.dataset.screen;
+  const editingText = document.activeElement instanceof HTMLElement
+    && document.activeElement.matches("input, textarea");
+  if (modifier && event.key.toLowerCase() === "z" && !editingText) {
     event.preventDefault();
-    undoStroke();
+    if (screen === "free") undoFreeStroke();
+    else if (screen === "input") undoStroke();
   }
-  if (modifier && event.key === "Enter") {
+  if (modifier && event.key === "Enter" && !document.querySelector("dialog[open]")) {
     event.preventDefault();
-    requestPlot({ isConfirmation: true });
+    if (screen === "free") requestHint();
+    else requestPlot({ isConfirmation: true });
   }
 });
 
 const resizeObserver = new ResizeObserver(resizeGraphCanvas);
 resizeObserver.observe(dom.graphWrap);
+const freeResizeObserver = new ResizeObserver(resizeFreeCanvas);
+freeResizeObserver.observe(dom.freeCanvas);
 
 renderWriting();
+resizeFreeCanvas();
+dom.taskInput.placeholder = SUBJECTS.physics.placeholder;
+updateTaskCounter();
+updateHintButton();
+resetHintPanel();
 updateCoefficientUI();
 updateParameterCards(TEMPLATES.linear.parameters);
 setProgress(1);

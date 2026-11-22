@@ -1,9 +1,11 @@
 import base64
+import io
 import json
 import os
 import struct
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -86,6 +88,76 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(context.exception.code, "COEFFICIENT_RANGE")
 
 
+class HintTests(unittest.TestCase):
+    def test_rejects_unknown_subject(self):
+        with self.assertRaises(app.BoardError) as context:
+            app.hint({"subject": "astrology", "task": "Предскажи будущее"})
+        self.assertEqual(context.exception.code, "SUBJECT_INVALID")
+
+    def test_rejects_short_task(self):
+        with self.assertRaises(app.BoardError) as context:
+            app.hint({"subject": "physics", "task": "x"})
+        self.assertEqual(context.exception.code, "TASK_TOO_SHORT")
+
+    def test_normalizes_model_payload(self):
+        normalized = app.normalize_hint_payload(
+            {
+                "topic": "  Кинематика  ",
+                "given": ["a = 2 м/с²", "t = 5 с"],
+                "hints": ["Запишите формулу пути", "Подставьте значения"],
+                "formula": "s = a·t²/2",
+                "answer": "25 м",
+                "note": "",
+            }
+        )
+        self.assertEqual(normalized["topic"], "Кинематика")
+        self.assertEqual(normalized["given"], ["a = 2 м/с²", "t = 5 с"])
+        self.assertEqual(normalized["hints"][0], "Запишите формулу пути")
+        self.assertEqual(normalized["answer"], "25 м")
+
+    def test_reports_missing_model(self):
+        error = HTTPError(
+            f"{app.OLLAMA_URL}/api/generate",
+            404,
+            "Not Found",
+            {},
+            io.BytesIO(b'{"error":"model not found"}'),
+        )
+        with patch.object(app, "urlopen", side_effect=error):
+            with self.assertRaises(app.BoardError) as context:
+                app._ollama_generate({"model": app.TEXT_MODEL}, 2.0, app.TEXT_MODEL)
+        self.assertEqual(context.exception.code, "OLLAMA_MODEL_MISSING")
+        self.assertIn(app.TEXT_MODEL, str(context.exception))
+
+    def test_hint_uses_local_model_response(self):
+        model_answer = {
+            "response": json.dumps(
+                {
+                    "topic": "Равноускоренное движение",
+                    "given": ["a = 2 м/с²", "t = 5 с"],
+                    "hints": ["Используйте s = a·t²/2", "Подставьте значения"],
+                    "formula": "s = a·t²/2",
+                    "answer": "25 м",
+                    "note": "",
+                },
+                ensure_ascii=False,
+            )
+        }
+        with patch.object(app, "_ollama_generate", return_value=(model_answer, 42.0)) as mocked:
+            result = app.hint(
+                {
+                    "request_id": "hint-1",
+                    "subject": "physics",
+                    "task": "Тело движется равноускоренно с ускорением 2 м/с². Какой путь за 5 с?",
+                }
+            )
+        self.assertEqual(result["request_id"], "hint-1")
+        self.assertEqual(result["subject_label"], "Физика")
+        self.assertEqual(result["topic"], "Равноускоренное движение")
+        self.assertEqual(result["latency_ms"], 42)
+        mocked.assert_called_once()
+
+
 class ImageTests(unittest.TestCase):
     def test_png_header_and_dimensions_are_checked(self):
         png_stub = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + struct.pack(">II", 1200, 420)
@@ -148,6 +220,42 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(context.exception.code, 400)
         payload = json.loads(context.exception.read().decode("utf-8"))
         self.assertEqual(payload["code"], "CONFIRMATION_REQUIRED")
+
+    def test_hint_endpoint_returns_structured_answer(self):
+        model_answer = {
+            "response": json.dumps(
+                {
+                    "topic": "Молярная масса",
+                    "given": ["n = 0,5 моль", "M(H₂O) = 18 г/моль"],
+                    "hints": ["Используйте m = n·M", "Подставьте значения"],
+                    "formula": "m = n·M",
+                    "answer": "9 г",
+                    "note": "",
+                },
+                ensure_ascii=False,
+            )
+        }
+        with patch.object(app, "_ollama_generate", return_value=(model_answer, 18.0)):
+            status, payload, _ = self.request_json(
+                "/api/hint",
+                {
+                    "request_id": "hint-http",
+                    "subject": "chemistry",
+                    "task": "Какова масса 0,5 моль воды H₂O?",
+                },
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["request_id"], "hint-http")
+        self.assertEqual(payload["subject"], "chemistry")
+        self.assertEqual(payload["topic"], "Молярная масса")
+        self.assertEqual(payload["answer"], "9 г")
+
+    def test_hint_endpoint_rejects_unknown_subject(self):
+        with self.assertRaises(HTTPError) as context:
+            self.request_json("/api/hint", {"subject": "astrology", "task": "Предскажи будущее"})
+        self.assertEqual(context.exception.code, 400)
+        payload = json.loads(context.exception.read().decode("utf-8"))
+        self.assertEqual(payload["code"], "SUBJECT_INVALID")
 
 
 if __name__ == "__main__":

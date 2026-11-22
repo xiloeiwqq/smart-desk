@@ -7,8 +7,8 @@
   <meta name="description" content="Интерактивный экспонат: напишите формулу и исследуйте её график.">
   <title>Умная доска · Экспонат 08</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=6">
+  <script src="/app.js?v=6" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#inputScreen">К рабочей области</a>
@@ -29,6 +29,10 @@
       </ol>
 
       <div class="topbar-actions">
+        <button class="free-mode-button" id="freeModeButton" type="button" aria-pressed="false" aria-label="Открыть свободный режим с подсказками">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h11l5 5v11H4V4Zm11 0v5h5M8 16l6-6 2 2-6 6H8v-2Z"/></svg>
+          <span>Свободный режим</span>
+        </button>
         <div class="system-pill" id="systemPill" title="Состояние локальных сервисов">
           <span class="status-dot" aria-hidden="true"></span>
           <span id="systemText">Подключение…</span>
@@ -76,12 +80,16 @@
 
             <div class="canvas-toolbar">
               <div class="stroke-tools" aria-label="Инструменты доски">
+                <button class="tool-button eraser-toggle" id="writeEraserButton" type="button" aria-pressed="false">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 15 8-8 5 5-8 8H4v-5ZM14 5l2-2 5 5-2 2M13 20h8"/></svg>
+                  Ластик
+                </button>
                 <button class="tool-button" id="undoButton" type="button" disabled>
                   <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5M5 12h8a6 6 0 0 1 6 6"/></svg>
                   Отменить
                 </button>
                 <button class="tool-button" id="clearButton" type="button" disabled>
-                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 15 8-8 5 5-8 8H4v-5ZM14 5l2-2 5 5-2 2M13 20h8"/></svg>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V3h6v4"/></svg>
                   Очистить
                 </button>
               </div>
@@ -215,6 +223,42 @@
           </aside>
         </article>
       </section>
+
+      <section class="screen free-screen" id="freeScreen" aria-labelledby="freeTitle" aria-hidden="true" inert>
+        <canvas id="freeCanvas" tabindex="0" aria-label="Поле для рукописного решения"></canvas>
+        <div class="free-canvas-placeholder" id="freeCanvasPlaceholder" aria-hidden="true">
+          <span>Пишите прямо на доске</span>
+          <small>Перо, палец или мышь</small>
+        </div>
+
+        <header class="free-topbar">
+          <h1 id="freeTitle">Свободная доска</h1>
+          <div class="free-actions" role="group" aria-label="Управление свободной доской">
+            <button class="board-button eraser-toggle" id="freeEraserButton" type="button" aria-pressed="false">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 15 8-8 5 5-8 8H4v-5ZM14 5l2-2 5 5-2 2M13 20h8"/></svg>
+              <span class="board-button-label">Ластик</span>
+            </button>
+            <button class="board-button" id="freeSubjectButton" type="button" aria-haspopup="dialog" aria-controls="subjectDialog" aria-label="Предмет: физика">
+              <span class="subject-mark" id="freeSubjectMark" aria-hidden="true">Ф</span>
+              <span class="board-button-label" id="freeSubjectName">Физика</span>
+            </button>
+            <button class="board-button" id="freeTaskButton" type="button" aria-haspopup="dialog" aria-controls="taskDialog" title="Добавить условие задачи">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4h8M9 2h6v4H9V2Zm-3 4h12v16H6V6Zm3 5h6M9 15h6"/></svg>
+              <span class="board-button-label">Условие</span>
+              <span class="board-button-indicator" aria-hidden="true"></span>
+            </button>
+            <button class="board-button board-button-accent" id="freeHintButton" type="button" aria-haspopup="dialog" aria-controls="hintDialog" title="Получить подсказку">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2Z"/></svg>
+              <span class="board-button-label">Подсказка</span>
+              <span class="board-button-indicator" aria-hidden="true"></span>
+            </button>
+            <button class="board-button" id="freeToolsButton" type="button" aria-haspopup="dialog" aria-controls="freeToolsDialog">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+              <span class="board-button-label">Правка</span>
+            </button>
+          </div>
+        </header>
+      </section>
     </main>
   </div>
 
@@ -224,18 +268,163 @@
     <button id="toastClose" type="button" aria-label="Закрыть сообщение">×</button>
   </div>
 
+  <dialog class="board-dialog subject-dialog" id="subjectDialog" aria-labelledby="subjectDialogTitle">
+    <form method="dialog">
+      <header class="board-dialog-head">
+        <div>
+          <h2 id="subjectDialogTitle">Выберите предмет</h2>
+        </div>
+        <button class="dialog-close" value="close" aria-label="Закрыть">×</button>
+      </header>
+      <div class="subject-menu" id="subjectMenu" role="group" aria-label="Выбор науки">
+        <button class="subject-card is-selected" type="button" data-subject="physics" aria-pressed="true">
+          <span class="subject-mark" aria-hidden="true">Ф</span>
+          <span><strong>Физика</strong><small>законы и величины</small></span>
+        </button>
+        <button class="subject-card" type="button" data-subject="chemistry" aria-pressed="false">
+          <span class="subject-mark" aria-hidden="true">Х</span>
+          <span><strong>Химия</strong><small>вещества и реакции</small></span>
+        </button>
+        <button class="subject-card" type="button" data-subject="math" aria-pressed="false">
+          <span class="subject-mark" aria-hidden="true">М</span>
+          <span><strong>Математика</strong><small>уравнения и вычисления</small></span>
+        </button>
+        <button class="subject-card" type="button" data-subject="informatics" aria-pressed="false">
+          <span class="subject-mark" aria-hidden="true">И</span>
+          <span><strong>Информатика</strong><small>алгоритмы и системы</small></span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="board-dialog task-dialog" id="taskDialog" aria-labelledby="taskDialogTitle">
+    <form method="dialog">
+      <header class="board-dialog-head">
+        <div>
+          <h2 id="taskDialogTitle">Условие задачи</h2>
+          <p>Опишите, что известно и что нужно найти.</p>
+        </div>
+        <button class="dialog-close" value="close" aria-label="Закрыть">×</button>
+      </header>
+      <div class="task-field">
+        <textarea id="taskInput" maxlength="2000" rows="7" placeholder="Например: тело движется равноускоренно из состояния покоя с ускорением 2 м/с². Какой путь оно пройдёт за 5 с?" aria-labelledby="taskDialogTitle" aria-describedby="taskCounter"></textarea>
+        <div class="task-meta">
+          <span id="taskCounter">0 / 2000</span>
+          <button id="taskExampleButton" type="button">Подставить пример</button>
+        </div>
+      </div>
+      <footer class="board-dialog-foot">
+        <button class="dialog-primary" value="close">Сохранить условие</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="board-dialog hint-dialog" id="hintDialog" aria-labelledby="hintDialogTitle">
+    <form method="dialog">
+      <header class="board-dialog-head hint-dialog-head">
+        <div>
+          <h2 id="hintDialogTitle">Разбор задачи</h2>
+          <p class="free-status" id="freeStatus">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="freeStatusText">Проверка помощника…</span>
+          </p>
+        </div>
+        <div class="hint-dialog-meta">
+          <span class="candidate-badge" id="hintBadge">Ожидание</span>
+          <button class="dialog-close" value="close" aria-label="Закрыть">×</button>
+        </div>
+      </header>
+
+      <div class="hint-body" id="hintBody">
+        <div class="hint-empty" id="hintEmpty" role="status" aria-live="polite">
+          <div class="hint-orbit" aria-hidden="true"><span></span><i></i></div>
+          <strong id="hintEmptyTitle">Помощник готов помочь</strong>
+          <small id="hintEmptyCopy">Выберите науку, опишите условие и нажмите «Получить подсказку».</small>
+        </div>
+
+        <div class="hint-result" id="hintResult" hidden>
+          <div class="hint-topic">
+            <small>Определённый тип задачи</small>
+            <strong id="hintTopic"></strong>
+          </div>
+
+          <section class="hint-section" id="hintGivenSection">
+            <h3>Что дано</h3>
+            <ul id="hintGiven"></ul>
+          </section>
+
+          <section class="hint-section">
+            <h3>Подсказки по шагам</h3>
+            <ol id="hintSteps"></ol>
+          </section>
+
+          <section class="hint-formula" id="hintFormulaSection">
+            <small>Ключевая формула / закон</small>
+            <code id="hintFormula"></code>
+          </section>
+
+          <section class="hint-answer">
+            <small>Ответ и проверка</small>
+            <p id="hintAnswer"></p>
+          </section>
+
+          <p class="hint-note" id="hintNote" hidden></p>
+        </div>
+      </div>
+
+      <footer class="hint-footer">
+        <button class="dialog-primary" id="hintTaskButton" type="button">Добавить условие</button>
+        <button class="primary-action hint-action" id="hintButton" type="button" hidden disabled>
+          <span class="button-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2Z"/></svg>
+          </span>
+          <span><strong>Получить подсказку</strong><small id="hintButtonHint">локальная модель разберёт условие</small></span>
+          <svg class="button-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+        <p class="hint-disclaimer"><span class="local-mark" aria-hidden="true"></span> Подсказки формирует локальная модель. Проверяйте вычисления перед использованием.</p>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="board-dialog board-tools-dialog" id="freeToolsDialog" aria-labelledby="freeToolsTitle">
+    <form method="dialog">
+      <header class="board-dialog-head">
+        <div>
+          <h2 id="freeToolsTitle">Правка доски</h2>
+          <p id="freeStrokeCount" aria-live="polite">Холст пуст</p>
+        </div>
+        <button class="dialog-close" value="close" aria-label="Закрыть">×</button>
+      </header>
+      <div class="board-tools">
+        <button class="board-button" id="freeUndoButton" type="button" disabled>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5M5 12h8a6 6 0 0 1 6 6"/></svg>
+          Отменить действие
+        </button>
+        <button class="board-button" id="freeClearButton" type="button" disabled>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V3h6v4"/></svg>
+          Очистить холст
+        </button>
+        <button class="board-button" id="freeResetButton" type="button">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          Новая задача
+        </button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="help-dialog" id="helpDialog" aria-labelledby="helpTitle">
     <form method="dialog">
       <header>
         <div>
           <p class="eyebrow"><span>Подсказка</span> Как пользоваться</p>
-          <h2 id="helpTitle">Два экрана до открытия</h2>
+          <h2 id="helpTitle">Два режима доски</h2>
         </div>
         <button class="dialog-close" value="close" aria-label="Закрыть">×</button>
       </header>
       <ol class="help-steps">
         <li><span>01</span><div><strong>Напишите и проверьте</strong><p>Используйте перо, палец или мышь. После распознавания исправьте запись, если нужно.</p></div></li>
         <li><span>02</span><div><strong>Исследуйте график</strong><p>После подтверждения экран сменится. Двигайте коэффициенты и наблюдайте за линией.</p></div></li>
+        <li><span>03</span><div><strong>Свободный режим</strong><p>Отдельная кнопка в шапке открывает доску для задач по физике, химии, математике и информатике. Выберите науку, опишите условие и получите пошаговые подсказки.</p></div></li>
       </ol>
       <div class="syntax-box">
         <strong>Поддерживаемая запись</strong>
@@ -243,8 +432,8 @@
         <small>Произвольный код, функции и степени вне диапазона −2…4 блокируются.</small>
       </div>
       <div class="shortcut-list">
-        <span><kbd>Ctrl</kbd> + <kbd>Z</kbd> отменить штрих</span>
-        <span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> построить</span>
+        <span><kbd>Ctrl</kbd> + <kbd>Z</kbd> отменить действие на холсте</span>
+        <span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> построить / подсказка</span>
       </div>
       <button class="dialog-primary" value="close">Понятно, начать</button>
     </form>
