@@ -4,6 +4,8 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 const TEMPLATES = {
+  square: { formula: "a*x**2+c", parameters: ["a", "c"], values: { a: 4, b: 0, c: 4 } },
+  cosine: { formula: "a*cos(x)+c", parameters: ["a", "c"], values: { a: 2, b: 0, c: 1 } },
   linear: {
     formula: "a*x+b",
     label: "Прямая",
@@ -52,6 +54,15 @@ const dom = {
   presentation: $("#presentation"),
   inputScreen: $("#inputScreen"),
   graphScreen: $("#graphScreen"),
+  swapPanels: $("#swapPanels"),
+  formulaPreview: $("#formulaPreview"),
+  formulaError: $("#formulaError"),
+  originalLegend: $("#originalLegend"),
+  graphNotes: $("#graphNotes"),
+  notesInput: $("#notesInput"),
+  insertFormula: $("#insertFormula"),
+  freePenButton: $("#freePenButton"),
+  freeQuickUndo: $("#freeQuickUndo"),
   freeScreen: $("#freeScreen"),
   freeModeButton: $("#freeModeButton"),
   freeStatus: $("#freeStatus"),
@@ -83,9 +94,12 @@ const dom = {
   hintTopic: $("#hintTopic"),
   hintGivenSection: $("#hintGivenSection"),
   hintGiven: $("#hintGiven"),
+  hintStepsSection: $("#hintStepsSection"),
   hintSteps: $("#hintSteps"),
   hintFormulaSection: $("#hintFormulaSection"),
   hintFormula: $("#hintFormula"),
+  hintGraphButton: $("#hintGraphButton"),
+  hintAnswerSection: $("#hintAnswerSection"),
   hintAnswer: $("#hintAnswer"),
   hintNote: $("#hintNote"),
   freeCanvas: $("#freeCanvas"),
@@ -129,7 +143,7 @@ const dom = {
   helpButton: $("#helpButton"),
   fullscreenButton: $("#fullscreenButton"),
   backButton: $("#backButton"),
-  progress: [$("#progressCompose"), $("#progressExplore")],
+  progress: [$("#progressCompose"), $("#progressConfirm"), $("#progressExplore")],
 };
 
 const coefficientInputs = {
@@ -198,24 +212,27 @@ function coefficients() {
 
 
 function normalizeClientFormula(value) {
-  let formula = value.trim()
+  return value.trim()
     .replaceAll("−", "-")
+    .replaceAll("–", "-")
     .replaceAll("×", "*")
     .replaceAll("·", "*")
+    .replaceAll("⋅", "*")
     .replaceAll("÷", "/")
     .replaceAll("²", "**2")
     .replaceAll("³", "**3")
+    .replaceAll("⁴", "**4")
     .replaceAll("^", "**")
-    .replace(/\s+/g, "");
-  if (formula.includes("=")) formula = formula.split("=").slice(1).join("=");
-  return formula;
+    .replace(/\s+/g, "")
+    .replace(/^(?:[yу]|[a-zа-яё]\([xх]\))=/iu, "");
 }
 
 
 function prettyFormula(formula) {
   return formula
-    .replaceAll("**2", "²")
-    .replaceAll("**3", "³")
+    .replace(/\*\*([234])(?![\d.])/g, (_, exponent) => ({ 2: "²", 3: "³", 4: "⁴" })[exponent])
+    .replaceAll("**", "^")
+    .replace(/(\d)\*(?=x|cos\()/g, "$1")
     .replaceAll("*", "·")
     .replaceAll("-", "−");
 }
@@ -225,6 +242,11 @@ function equationWithValues() {
   const formula = normalizeClientFormula(dom.formulaInput.value);
   const { a, b, c } = coefficients();
   const n = formatNumber;
+  if (formula === TEMPLATES.square.formula || formula === TEMPLATES.cosine.formula) {
+    const term = formula === TEMPLATES.square.formula ? "x²" : "cos(x)";
+    const offset = c ? ` ${c < 0 ? "−" : "+"} ${n(Math.abs(c))}` : "";
+    return `y = ${n(a)}${term}${offset}`;
+  }
   if (formula === TEMPLATES.linear.formula) {
     return `y = ${n(a)}·x ${b < 0 ? "−" : "+"} ${n(Math.abs(b))}`;
   }
@@ -244,13 +266,22 @@ function equationWithValues() {
 
 function updateEquationLabels() {
   const equation = equationWithValues();
-  dom.equationChip.textContent = equation;
+  if (state.confirmed) dom.equationChip.textContent = equation;
   dom.graphFormulaLabel.textContent = equation;
+  dom.originalLegend.hidden = !state.originalEquation || state.originalEquation === equation;
+  dom.originalLegend.textContent = state.originalEquation ? `┄ Было: ${state.originalEquation}` : "";
 }
 
+function updateFormulaPreview() {
+  const formula = normalizeClientFormula(dom.formulaInput.value);
+  dom.formulaPreview.textContent = state.confirmed && state.originalEquation
+    ? state.originalEquation : formula ? equationWithValues() : "—";
+  dom.formulaField.classList.toggle("is-empty", !formula);
+  dom.confirmButton.disabled = !formula;
+}
 
 function setProgress(step) {
-  const visibleStep = step >= 3 ? 2 : 1;
+  const visibleStep = step;
   dom.progress.forEach((item, index) => {
     item.classList.toggle("is-active", index === visibleStep - 1);
     item.classList.toggle("is-complete", index < visibleStep - 1);
@@ -259,30 +290,24 @@ function setProgress(step) {
 
 
 function showScreen(screen) {
-  const target = screen === "graph" || screen === "free" ? screen : "input";
+  const target = screen === "free" ? "free" : "input";
   const showInput = target === "input";
-  const showGraph = target === "graph";
   const showFree = target === "free";
   dom.presentation.dataset.screen = target;
   dom.inputScreen.toggleAttribute("inert", !showInput);
-  dom.graphScreen.toggleAttribute("inert", !showGraph);
   dom.freeScreen.toggleAttribute("inert", !showFree);
   dom.inputScreen.setAttribute("aria-hidden", String(!showInput));
-  dom.graphScreen.setAttribute("aria-hidden", String(!showGraph));
   dom.freeScreen.setAttribute("aria-hidden", String(!showFree));
   dom.modeProgress.classList.toggle("is-hidden", showFree);
   dom.modeProgress.setAttribute("aria-hidden", String(showFree));
   dom.freeModeButton.classList.toggle("is-active", showFree);
   dom.freeModeButton.setAttribute("aria-pressed", String(showFree));
-  $("span", dom.freeModeButton).textContent = showFree ? "К формуле" : "Свободный режим";
+  $("span", dom.freeModeButton).textContent = showFree ? "К формуле" : "Свободная доска";
   dom.freeModeButton.setAttribute(
     "aria-label",
     showFree ? "Вернуться к формуле" : "Открыть свободный режим с подсказками",
   );
-  if (showGraph) {
-    window.requestAnimationFrame(resizeGraphCanvas);
-    window.setTimeout(resizeGraphCanvas, 740);
-  }
+  window.requestAnimationFrame(resizeGraphCanvas);
 }
 
 
@@ -295,7 +320,7 @@ function showToast(message, type = "info", duration = 4200) {
 }
 
 
-function setGraphEmpty(title = "График ждёт подтверждения", copy = "Вернитесь к формуле и подтвердите её") {
+function setGraphEmpty(title = "График появится здесь", copy = "Напишите формулу, проверьте распознавание и подтвердите её.") {
   $("strong", dom.graphEmpty).textContent = title;
   $("small", dom.graphEmpty).textContent = copy;
   dom.graphEmpty.classList.remove("is-hidden");
@@ -305,6 +330,10 @@ function setGraphEmpty(title = "График ждёт подтверждения
 function clearGraph(message = true) {
   state.points = [];
   state.graphResponse = null;
+  state.originalPoints = null;
+  state.originalEquation = null;
+  dom.equationChip.textContent = "y = …";
+  dom.graphScreen.classList.remove("is-stale");
   state.hoverIndex = null;
   dom.graphTooltip.classList.remove("is-visible");
   if (message) setGraphEmpty();
@@ -318,7 +347,12 @@ function setConfirmed(confirmed) {
   state.confirmed = confirmed;
   dom.formulaField.classList.toggle("is-confirmed", confirmed);
   dom.confirmButton.classList.toggle("is-confirmed", confirmed);
-  $("span", dom.confirmButton).textContent = confirmed ? "Формула подтверждена" : "Подтвердить и показать график";
+  $("span", dom.confirmButton).textContent = "Подтвердить и построить";
+  dom.inputScreen.classList.toggle("is-confirmed", confirmed);
+  dom.graphNotes.hidden = !confirmed;
+  dom.backButton.hidden = !confirmed;
+  dom.newSessionButton.hidden = !confirmed;
+  $("#formulaTitle").textContent = confirmed ? "✓ Формула подтверждена" : "Проверка формулы";
 }
 
 
@@ -327,7 +361,11 @@ function invalidateConfirmation({ clear = true, advance = true } = {}) {
   if (state.plotController) state.plotController.abort();
   clearTimeout(state.plotTimer);
   setConfirmed(false);
-  if (clear) clearGraph();
+  dom.formulaError.hidden = true;
+  if (clear && state.graphResponse) {
+    dom.graphScreen.classList.add("is-stale");
+    setGraphEmpty("График неактуален", "Проверьте формулу и подтвердите её снова.");
+  } else if (clear) clearGraph();
   setProgress(state.hasInk ? 2 : 1);
 }
 
@@ -358,15 +396,16 @@ function inferTemplate(formula) {
 
 function updateSourceBadge(source) {
   state.source = source;
+  dom.inputScreen.classList.toggle("has-ocr", source === "ocr");
   dom.candidateBadge.classList.toggle("is-ocr", source === "ocr");
-  dom.candidateBadge.textContent = source === "ocr" ? "Распознано" : source === "manual" ? "Исправлено" : "Шаблон";
+  dom.candidateBadge.textContent = {
+    ocr: "Распознано", manual: "Исправлено", task: "Из условия", template: "Шаблон",
+  }[source];
 }
 
 
-function resetCoefficientValues() {
-  coefficientInputs.a.value = "1";
-  coefficientInputs.b.value = "0";
-  coefficientInputs.c.value = "0";
+function resetCoefficientValues(values = state.originalCoefficients || { a: 1, b: 0, c: 0 }) {
+  for (const [name, input] of Object.entries(coefficientInputs)) input.value = values[name];
   updateCoefficientUI();
 }
 
@@ -653,9 +692,10 @@ async function recognizeWriting() {
     state.formulaRevision += 1;
     updateSourceBadge("ocr");
     const template = inferTemplate(result.candidate);
-    if (template) selectTemplateVisual(template);
+    selectTemplateVisual(template);
     updateParameterCards(result.parameters || TEMPLATES[template]?.parameters || []);
     updateEquationLabels();
+    updateFormulaPreview();
     setProgress(2);
     showToast(`Формула распознана за ${(result.latency_ms / 1000).toFixed(1).replace(".", ",")} с. Проверьте её перед построением.`);
     dom.formulaInput.focus();
@@ -669,7 +709,8 @@ async function recognizeWriting() {
   } finally {
     if (sequence === state.ocrSequence) {
       dom.recognizeButton.classList.remove("is-loading");
-      $("strong", dom.recognizeButton).textContent = "Распознать запись";
+      $("strong", dom.recognizeButton).textContent = state.source === "ocr" ? "Распознать заново" : "Распознать";
+      dom.inputScreen.classList.toggle("has-ocr", state.source === "ocr");
       dom.ocrButtonHint.textContent = state.ocrReady
         ? "локальная модель · данные не покидают компьютер"
         : "ручной ввод доступен без модели";
@@ -686,16 +727,32 @@ function applyTemplate(id) {
   dom.formulaInput.blur();
   selectTemplateVisual(id);
   updateSourceBadge("template");
-  resetCoefficientValues();
+  resetCoefficientValues(template.values || { a: 1, b: 0, c: 0 });
   updateParameterCards(template.parameters);
   state.formulaRevision += 1;
   invalidateConfirmation({ advance: false });
+  updateFormulaPreview();
+  setProgress(2);
+}
+
+
+function updateFormulaInput(source) {
+  state.ocrController?.abort();
+  updateSourceBadge(source);
+  const formula = dom.formulaInput.value;
+  const template = inferTemplate(formula);
+  selectTemplateVisual(template);
+  updateParameterCards(TEMPLATES[template]?.parameters
+    ?? ["a", "b", "c"].filter((name) => new RegExp(`\\b${name}\\b`).test(formula)));
+  invalidateConfirmation();
+  updateFormulaPreview();
+  updateEquationLabels();
   setProgress(2);
 }
 
 
 async function requestPlot({ isConfirmation = false, quiet = false } = {}) {
-  const formula = dom.formulaInput.value.trim();
+  let formula = dom.formulaInput.value.trim();
   if (!formula) {
     showToast("Введите формулу перед построением.", "error");
     return;
@@ -706,6 +763,16 @@ async function requestPlot({ isConfirmation = false, quiet = false } = {}) {
   const sequence = ++state.plotSequence;
   const revision = state.formulaRevision;
   const requestId = `plot-${Date.now()}-${sequence}`;
+  const values = coefficients();
+  const square = isConfirmation && normalizeClientFormula(formula).match(/^([+-]?)(?:(\d+(?:\.\d+)?)\*)?x\*\*2$/);
+  if (square) {
+    const a = Number(`${square[1]}${square[2] || 1}`);
+    const { min, max, step } = coefficientInputs.a;
+    if (a >= Number(min) && a <= Number(max) && Number.isInteger(a / Number(step))) {
+      formula = "a*x**2";
+      values.a = a;
+    }
+  }
 
   dom.confirmButton.disabled = true;
   $("span", dom.confirmButton).textContent = isConfirmation ? "Проверяю формулу…" : "Пересчитываю…";
@@ -717,17 +784,25 @@ async function requestPlot({ isConfirmation = false, quiet = false } = {}) {
         request_id: requestId,
         formula,
         confirmed: true,
-        coefficients: coefficients(),
+        coefficients: values,
       },
       state.plotController.signal,
     );
     if (sequence !== state.plotSequence || revision !== state.formulaRevision || result.request_id !== requestId) return;
 
     dom.formulaInput.value = result.formula;
+    if (square && formula === "a*x**2") resetCoefficientValues(values);
+    if (isConfirmation || !state.originalPoints) {
+      state.originalPoints = result.points;
+      state.originalCoefficients = coefficients();
+      state.originalEquation = equationWithValues();
+    }
     state.points = result.points;
     state.graphResponse = result;
     updateParameterCards(result.parameters || []);
     setConfirmed(true);
+    dom.graphScreen.classList.remove("is-stale");
+    dom.formulaError.hidden = true;
     dom.graphEmpty.classList.add("is-hidden");
     dom.pointStat.textContent = `${result.point_count} точка`;
     dom.gapStat.textContent = result.domain_gaps
@@ -736,19 +811,21 @@ async function requestPlot({ isConfirmation = false, quiet = false } = {}) {
     updateEquationLabels();
     drawGraph();
     setProgress(3);
-    showScreen("graph");
-    if (!quiet) showToast(result.domain_gaps ? "График построен. Разрыв области определения показан пропуском." : "График построен — попробуйте изменить коэффициенты.");
+    if (!quiet) showToast(result.domain_gaps ? "График построен. Разрыв области определения показан пропуском." : "График построен.");
   } catch (error) {
     if (error.name !== "AbortError") {
       setConfirmed(false);
-      setGraphEmpty("Формула требует исправления", "Проверьте запись и подтвердите ещё раз");
+      dom.formulaError.textContent = error.message;
+      dom.formulaError.hidden = false;
+      dom.graphScreen.classList.toggle("is-stale", Boolean(state.graphResponse));
+      setGraphEmpty(state.graphResponse ? "График неактуален" : "Формула требует исправления", "Проверьте запись и подтвердите её ещё раз.");
       showToast(error.message, "error", 5600);
       setProgress(2);
     }
   } finally {
     if (sequence === state.plotSequence) {
-      dom.confirmButton.disabled = false;
-      $("span", dom.confirmButton).textContent = state.confirmed ? "Формула подтверждена" : "Подтвердить и показать график";
+      updateFormulaPreview();
+      $("span", dom.confirmButton).textContent = "Подтвердить и построить";
     }
   }
 }
@@ -799,7 +876,7 @@ function drawGraph() {
   const mapX = (x) => plot.left + ((x + 10) / 20) * plot.width;
   const mapY = (y) => plot.top + ((10 - y) / 20) * plot.height;
 
-  graphContext.fillStyle = "#fbfcfa";
+  graphContext.fillStyle = "#ffffff";
   graphContext.fillRect(0, 0, width, height);
 
   graphContext.save();
@@ -810,7 +887,7 @@ function drawGraph() {
   for (let value = -10; value <= 10; value += 1) {
     const major = value % 5 === 0;
     graphContext.beginPath();
-    graphContext.strokeStyle = major ? "#d9e0db" : "#edf0ed";
+    graphContext.strokeStyle = major ? "#dbe3ed" : "#f1f4f8";
     graphContext.lineWidth = major ? 1 : 0.7;
     graphContext.moveTo(mapX(value), plot.top);
     graphContext.lineTo(mapX(value), plot.top + plot.height);
@@ -819,7 +896,7 @@ function drawGraph() {
     graphContext.stroke();
   }
 
-  graphContext.strokeStyle = "#809087";
+  graphContext.strokeStyle = "#94a3b8";
   graphContext.lineWidth = 1.15;
   graphContext.beginPath();
   graphContext.moveTo(plot.left, mapY(0));
@@ -828,15 +905,16 @@ function drawGraph() {
   graphContext.lineTo(mapX(0), plot.top + plot.height);
   graphContext.stroke();
 
-  if (state.points.length) {
+  function plotLine(points, color, dash = []) {
     graphContext.beginPath();
     graphContext.lineWidth = Math.max(2, width / 420);
-    graphContext.strokeStyle = "#166044";
+    graphContext.strokeStyle = color;
+    graphContext.setLineDash(dash);
     graphContext.lineCap = "round";
     graphContext.lineJoin = "round";
     let drawing = false;
     let previousY = null;
-    for (const [x, y] of state.points) {
+    for (const [x, y] of points) {
       const visible = y !== null && y >= -10.3 && y <= 10.3;
       const discontinuity = previousY !== null && y !== null && Math.abs(y - previousY) > 12;
       if (!visible || discontinuity) {
@@ -852,6 +930,14 @@ function drawGraph() {
       previousY = y;
     }
     graphContext.stroke();
+    graphContext.setLineDash([]);
+  }
+
+  if (state.points.length) {
+    if (state.originalPoints && state.originalEquation !== equationWithValues()) {
+      plotLine(state.originalPoints, "#94a3b8", [6, 5]);
+    }
+    plotLine(state.points, "#4855bd");
 
     if (state.hoverIndex !== null) {
       const point = state.points[state.hoverIndex];
@@ -869,7 +955,7 @@ function drawGraph() {
   }
   graphContext.restore();
 
-  graphContext.fillStyle = "#8c9992";
+  graphContext.fillStyle = "#64748b";
   graphContext.font = `${Math.max(8, width / 105)}px ${getComputedStyle(document.documentElement).getPropertyValue("--mono")}`;
   graphContext.textAlign = "center";
   graphContext.textBaseline = "top";
@@ -881,7 +967,7 @@ function drawGraph() {
   for (const value of [-10, -5, 5, 10]) {
     graphContext.fillText(String(value).replace("-", "−"), plot.left - 7, mapY(value));
   }
-  graphContext.fillStyle = "#53665c";
+  graphContext.fillStyle = "#64748b";
   graphContext.font = `italic ${Math.max(10, width / 82)}px Georgia, serif`;
   graphContext.textAlign = "right";
   graphContext.fillText("x", plot.left + plot.width - 4, mapY(0) - 10);
@@ -972,13 +1058,16 @@ function resetSession() {
   state.plotSequence += 1;
   state.formulaRevision += 1;
   clearWriting(false);
-  dom.formulaInput.value = TEMPLATES.linear.formula;
+  dom.formulaInput.value = "";
+  dom.notesInput.value = "";
+  state.originalCoefficients = null;
   selectTemplateVisual("linear");
   updateSourceBadge("template");
   resetCoefficientValues();
   updateParameterCards(TEMPLATES.linear.parameters);
   setConfirmed(false);
   clearGraph();
+  updateFormulaPreview();
   setProgress(1);
   showScreen("input");
   showToast("Доска очищена. Можно начать новый эксперимент.");
@@ -1019,6 +1108,7 @@ function renderFreeWriting(checkInk = true) {
   const hasActions = state.freeStrokes.length > 0;
   dom.freeCanvasPlaceholder.classList.toggle("is-hidden", state.freeHasInk);
   dom.freeUndoButton.disabled = !hasActions || state.freeActiveStrokes.size > 0;
+  dom.freeQuickUndo.disabled = dom.freeUndoButton.disabled;
   dom.freeClearButton.disabled = !hasActions;
   dom.freeStrokeCount.textContent = state.freeHasInk && hasErasure ? "Есть запись" : strokeLabel(state.freeHasInk ? count : 0);
 }
@@ -1084,7 +1174,7 @@ function openBoardDialog(dialog, focusTarget) {
 
 
 function updateHintButton() {
-  const hasTask = dom.taskInput.value.trim().length >= 8;
+  const hasTask = Boolean(dom.taskInput.value.trim());
   dom.hintButton.hidden = !hasTask;
   dom.hintButton.disabled = state.hintLoading || !hasTask;
   dom.hintTaskButton.hidden = hasTask;
@@ -1185,10 +1275,16 @@ function renderHint(result) {
     Array.isArray(result.hints) ? result.hints : [],
     "Модель не вернула шаги. Уточните условие и попробуйте снова.",
   );
-  dom.hintGivenSection.hidden = false;
-  dom.hintFormula.textContent = result.formula || "";
-  dom.hintFormulaSection.hidden = !result.formula;
-  dom.hintAnswer.textContent = result.answer || "Модель не привела итоговый ответ.";
+  dom.hintGivenSection.hidden = result.latency_ms === null;
+  dom.hintStepsSection.hidden = result.latency_ms === null;
+  const showGraphFormula = result.graph_formula
+    && (!result.formula || normalizeClientFormula(result.formula) === result.graph_formula);
+  const formula = showGraphFormula ? `y = ${prettyFormula(result.graph_formula)}` : result.formula;
+  dom.hintFormula.textContent = formula || "";
+  dom.hintFormulaSection.hidden = !formula;
+  dom.hintGraphButton.hidden = !result.graph_formula;
+  dom.hintAnswer.textContent = result.answer || "";
+  dom.hintAnswerSection.hidden = !result.answer;
   dom.hintNote.textContent = result.note || "";
   dom.hintNote.hidden = !result.note;
   dom.hintResult.scrollTop = 0;
@@ -1224,8 +1320,8 @@ function showHintError(error) {
 
 async function requestHint() {
   const task = dom.taskInput.value.trim();
-  if (task.length < 8) {
-    showToast("Опишите задачу подробнее — минимум 8 символов.", "error");
+  if (!task) {
+    showToast("Введите условие задачи или функцию.", "error");
     openBoardDialog(dom.taskDialog, dom.taskInput);
     return;
   }
@@ -1254,7 +1350,10 @@ async function requestHint() {
     );
     if (sequence !== state.hintSequence || result.request_id !== requestId) return;
     renderHint(result);
-    showToast(`Задача определена: ${result.topic}. Проверьте шаги решения.`, "info", 5200);
+    const message = result.latency_ms === null
+      ? "Функция найдена. Её можно перенести на доску формул."
+      : `Задача определена: ${result.topic}. Проверьте шаги решения.`;
+    showToast(message, "info", 5200);
   } catch (error) {
     if (sequence === state.hintSequence && error.name !== "AbortError") {
       showHintError(error);
@@ -1333,6 +1432,14 @@ dom.taskInput.addEventListener("input", () => {
 dom.taskExampleButton.addEventListener("click", fillTaskExample);
 dom.freeResetButton.addEventListener("click", resetFreeTask);
 dom.hintButton.addEventListener("click", requestHint);
+dom.hintGraphButton.addEventListener("click", () => {
+  if (!state.hintData?.graph_formula) return;
+  dom.formulaInput.value = state.hintData.graph_formula;
+  updateFormulaInput("task");
+  dom.hintDialog.close();
+  showScreen("input");
+  dom.formulaInput.focus();
+});
 dom.hintTaskButton.addEventListener("click", () => {
   dom.hintDialog.close();
   openBoardDialog(dom.taskDialog, dom.taskInput);
@@ -1361,32 +1468,30 @@ for (const dialog of [dom.subjectDialog, dom.taskDialog, dom.hintDialog, dom.fre
 dom.freeModeButton.addEventListener("click", () => {
   if (dom.presentation.dataset.screen === "free") {
     showScreen("input");
-    setProgress(state.hasInk ? 2 : 1);
     return;
   }
   showScreen("free");
 });
+
+dom.swapPanels.addEventListener("click", () => {
+  const swapped = dom.inputScreen.classList.toggle("is-swapped");
+  dom.swapPanels.setAttribute("aria-pressed", String(swapped));
+});
+
+dom.freeEraserButton.addEventListener("click", () => {
+  dom.freePenButton.setAttribute("aria-pressed", String(!dom.freeCanvas.classList.contains("is-erasing")));
+});
+dom.freePenButton.addEventListener("click", () => {
+  if (dom.freeCanvas.classList.contains("is-erasing")) dom.freeEraserButton.click();
+});
+dom.freeQuickUndo.addEventListener("click", undoFreeStroke);
 
 dom.templateList.addEventListener("click", (event) => {
   const button = event.target.closest("[data-template]");
   if (button) applyTemplate(button.dataset.template);
 });
 
-dom.formulaInput.addEventListener("input", () => {
-  updateSourceBadge("manual");
-  const template = inferTemplate(dom.formulaInput.value);
-  if (template) {
-    selectTemplateVisual(template);
-    updateParameterCards(TEMPLATES[template].parameters);
-  } else {
-    $$(".template-card", dom.templateList).forEach((button) => button.classList.remove("is-selected"));
-    updateParameterCards(["a", "b", "c"].filter((name) => new RegExp(`\\b${name}\\b`).test(dom.formulaInput.value)));
-  }
-  state.formulaRevision += 1;
-  invalidateConfirmation({ advance: false });
-  updateEquationLabels();
-  setProgress(2);
-});
+dom.formulaInput.addEventListener("input", () => updateFormulaInput("manual"));
 
 dom.confirmButton.addEventListener("click", () => requestPlot({ isConfirmation: true }));
 
@@ -1405,9 +1510,14 @@ dom.resetCoefficients.addEventListener("click", () => {
 dom.graphCanvas.addEventListener("pointermove", graphPointerMove);
 dom.graphCanvas.addEventListener("pointerleave", hideGraphTooltip);
 dom.backButton.addEventListener("click", () => {
-  showScreen("input");
-  setProgress(1);
-  window.setTimeout(() => dom.formulaInput.focus(), 120);
+  invalidateConfirmation();
+  setProgress(2);
+  dom.formulaInput.focus();
+});
+dom.insertFormula.addEventListener("click", () => {
+  const notes = dom.notesInput;
+  notes.setRangeText(equationWithValues(), notes.selectionStart, notes.selectionEnd, "end");
+  notes.focus();
 });
 dom.newSessionButton.addEventListener("click", resetSession);
 dom.toastClose.addEventListener("click", () => dom.toast.classList.remove("is-visible"));
@@ -1459,6 +1569,7 @@ updateHintButton();
 resetHintPanel();
 updateCoefficientUI();
 updateParameterCards(TEMPLATES.linear.parameters);
+updateFormulaPreview();
 setProgress(1);
 showScreen("input");
 resizeGraphCanvas();

@@ -25,11 +25,26 @@ class FormulaTests(unittest.TestCase):
         self.assertEqual(parsed.source, "a/(x-b)+c")
         self.assertEqual(parsed.parameters, ("a", "b", "c"))
 
+    def test_normalizes_numbered_functions_and_implicit_products(self):
+        cases = [
+            ("f(х) = 4х² − 3х + 1", "4*x**2-3*x+1"),
+            ("y = 2cos(3x) + 1", "2*cos(3*x)+1"),
+            ("g(x) = 0,5(x+1)(x−1)", "0.5*(x+1)*(x-1)"),
+            ("y = 2πx + tg(x)", "2*pi*x+tan(x)"),
+        ]
+        for formula, expected in cases:
+            with self.subTest(formula=formula):
+                self.assertEqual(app.parse_formula(formula).source, expected)
+
     def test_rejects_code_and_unknown_math(self):
         forbidden = [
             "__import__('os')",
             "x.__class__",
-            "sin(x)",
+            "unknown(x)",
+            "sin(x,2)",
+            "cos(x=x)",
+            "sin(__import__('os'))",
+            "1 2x",
             "[x]",
             "{x: 1}",
             "x if a else b",
@@ -76,6 +91,14 @@ class GraphTests(unittest.TestCase):
         self.assertIsNone(result["points"][200][1])
         self.assertEqual(result["domain_gaps"], 1)
 
+    def test_plots_numbered_function_and_respects_its_domain(self):
+        cosine = app.graph({"formula": "y = 2cos(3x) + 1", "confirmed": True})
+        self.assertEqual(cosine["points"][200], [0.0, 3.0])
+        self.assertEqual(cosine["parameters"], [])
+        root = app.graph({"formula": "y = 0,5√(x) + 2", "confirmed": True})
+        self.assertIsNone(root["points"][199][1])
+        self.assertEqual(root["points"][280], [4.0, 3.0])
+
     def test_coefficient_range_is_enforced(self):
         with self.assertRaises(app.BoardError) as context:
             app.graph(
@@ -89,6 +112,35 @@ class GraphTests(unittest.TestCase):
 
 
 class HintTests(unittest.TestCase):
+    def test_extracts_function_from_condition_with_other_numbers(self):
+        cases = [
+            ("Задача 7. Постройте график f(x) = 2cos(3x) + 1 и найдите f(2).", "2*cos(3*x)+1"),
+            ("Дана функция:\nf(x) = 0,5x² − 3x + 1\nВычислите f(3).", "0.5*x**2-3*x+1"),
+            ("Постройте график функции 4x² − 3x + 1.", "4*x**2-3*x+1"),
+            ("При каком x функция y = x^5 равна 32?", ""),
+            ("Сравните f(x) = 2x и g(x) = 3x.", ""),
+            ("Решите уравнение x² − 5x + 6 = 0.", ""),
+        ]
+        for task, expected in cases:
+            with self.subTest(task=task):
+                self.assertEqual(app.extract_task_function(task), expected)
+
+    def test_transfers_numbered_functions_without_model(self):
+        error = app.BoardError("OLLAMA_UNAVAILABLE", "Ollama недоступна.", status=503)
+        with patch.object(app, "_ollama_generate", side_effect=error):
+            result = app.hint({"subject": "math", "task": "y=2x"})
+            bare = app.hint({"subject": "math", "task": "2x+1"})
+        self.assertEqual(result["graph_formula"], "2*x")
+        self.assertEqual(result["hints"], [])
+        self.assertEqual(bare["graph_formula"], "2*x+1")
+
+    def test_keeps_function_from_condition_when_model_changes_coefficients(self):
+        answer = {"response": json.dumps({"topic": "График", "graph_formula": "cos(x)"})}
+        with patch.object(app, "_ollama_generate", return_value=(answer, 42.0)):
+            result = app.hint({"subject": "math", "task": "Постройте график y = 2cos(3x) + 1."})
+        self.assertEqual(result["graph_formula"], "2*cos(3*x)+1")
+        self.assertEqual(result["formula"], "y = 2*cos(3*x)+1")
+
     def test_rejects_unknown_subject(self):
         with self.assertRaises(app.BoardError) as context:
             app.hint({"subject": "astrology", "task": "Предскажи будущее"})
@@ -159,6 +211,15 @@ class HintTests(unittest.TestCase):
 
 
 class ImageTests(unittest.TestCase):
+    def test_recognizes_function_with_coefficients_from_full_condition(self):
+        png_stub = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + struct.pack(">II", 1200, 420)
+        encoded = base64.b64encode(png_stub).decode("ascii")
+        answer = {"response": json.dumps({"formula": "Постройте y = 2cos(3x) + 1. Найдите f(2)."})}
+        with patch.object(app, "_ollama_generate", return_value=(answer, 12.0)):
+            result = app.recognize({"image_base64": encoded})
+        self.assertEqual(result["candidate"], "2*cos(3*x)+1")
+        self.assertIs(result["confirmed"], False)
+
     def test_png_header_and_dimensions_are_checked(self):
         png_stub = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + struct.pack(">II", 1200, 420)
         encoded = base64.b64encode(png_stub).decode("ascii")
