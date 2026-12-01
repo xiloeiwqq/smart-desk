@@ -51,7 +51,8 @@ X_MIN, X_MAX, POINT_COUNT = -10.0, 10.0, 401
 COEFFICIENT_MIN, COEFFICIENT_MAX = -10.0, 10.0
 PLOT_ABS_LIMIT = 1_000.0
 
-SYMBOLS = {name: sp.Symbol(name, real=True) for name in ("x", "a", "b", "c")}
+COEFFICIENT_NAMES = ("a", "b", "c", "d")
+SYMBOLS = {name: sp.Symbol(name, real=True) for name in ("x", *COEFFICIENT_NAMES)}
 CONSTANTS = {"pi": sp.pi, "e": sp.E}
 MATH_FUNCTIONS = {
     "sin": sp.sin, "cos": sp.cos, "tan": sp.tan, "cot": sp.cot,
@@ -143,7 +144,7 @@ def normalize_formula(text: str) -> str:
             token = token.replace(",", ".")
         elif kind == "name":
             token = MATH_ALIASES.get(token, token)
-            if re.fullmatch(r"[abcxeπ]{2,}", token):
+            if re.fullmatch(r"[abcdxeπ]{2,}", token):
                 token = "*".join(MATH_ALIASES.get(symbol, symbol) for symbol in token)
         elif token not in {"+", "-", "*", "/", "**", "(", ")"}:
             raise BoardError("FORMULA_SYNTAX", "В формуле найден неподдерживаемый символ.")
@@ -220,7 +221,7 @@ def parse_formula(text: str) -> ParsedFormula:
                 return left**right
         raise BoardError(
             "FORMULA_FORBIDDEN",
-            "Используйте x, a, b, c, числа, π, e, sin, cos, tan, cot, sqrt, abs, exp, log "
+            "Используйте x, a, b, c, d, числа, π, e, sin, cos, tan, cot, sqrt, abs, exp, log "
             "и целые степени от −2 до 4.",
         )
 
@@ -228,7 +229,7 @@ def parse_formula(text: str) -> ParsedFormula:
     if sp.count_ops(expression) > 24:
         raise BoardError("FORMULA_OPERATIONS", "В формуле слишком много операций.")
 
-    parameters = tuple(name for name in ("a", "b", "c") if SYMBOLS[name] in expression.free_symbols)
+    parameters = tuple(name for name in COEFFICIENT_NAMES if SYMBOLS[name] in expression.free_symbols)
     return ParsedFormula(source=source, expression=expression, parameters=parameters)
 
 
@@ -272,7 +273,7 @@ def _coefficient_values(payload: dict[str, Any]) -> dict[sp.Symbol, float]:
         raise BoardError("COEFFICIENTS_TYPE", "Коэффициенты должны быть объектом.")
 
     values: dict[sp.Symbol, float] = {}
-    for name in ("a", "b", "c"):
+    for name in COEFFICIENT_NAMES:
         default = 1 if name == "a" else 0
         try:
             value = float(raw.get(name, default))
@@ -284,6 +285,38 @@ def _coefficient_values(payload: dict[str, Any]) -> dict[sp.Symbol, float]:
                 f"Коэффициент {name} должен быть от {COEFFICIENT_MIN:g} до {COEFFICIENT_MAX:g}.",
             )
         values[SYMBOLS[name]] = value
+    return values
+
+
+def board_polynomial(parsed: ParsedFormula) -> list[float]:
+    """Возвращает коэффициенты выбранной функции от старшей степени к младшей."""
+    try:
+        polynomial = sp.Poly(parsed.expression, SYMBOLS["x"])
+    except sp.PolynomialError as exc:
+        raise BoardError(
+            "SELECTION_FUNCTION_UNSUPPORTED",
+            "Для графика на свободной доске выделите линейную, квадратичную или кубическую функцию.",
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+        ) from exc
+
+    if not 1 <= polynomial.degree() <= 3:
+        raise BoardError(
+            "SELECTION_FUNCTION_UNSUPPORTED",
+            "Для графика на свободной доске нужна функция от x степени от 1 до 3.",
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+        )
+
+    defaults = _coefficient_values({})
+    try:
+        values = [float(value.subs(defaults)) for value in polynomial.all_coeffs()]
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("Non-finite coefficient")
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise BoardError(
+            "SELECTION_COEFFICIENT_INVALID",
+            "Не удалось получить действительные числовые коэффициенты из формулы.",
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+        ) from exc
     return values
 
 
@@ -411,6 +444,7 @@ def recognize(payload: dict[str, Any]) -> dict[str, Any]:
         raise BoardError("PAYLOAD_TYPE", "Ожидался JSON-объект.")
     _validate_png(payload.get("image_base64", ""))
     encoded = payload["image_base64"]
+    board_selection = payload.get("board_selection") is True
 
     message = {
         "model": MODEL,
@@ -430,6 +464,16 @@ def recognize(payload: dict[str, Any]) -> dict[str, Any]:
             "If the function is absent or ambiguous, return {\"formula\":\"\"}."
         ),
     }
+    if board_selection:
+        message["prompt"] = (
+            "Read the single handwritten function of x in this cropped image. "
+            "Copy the expression to the right of y= or f(x)=. Preserve all numbers, "
+            "signs, letters and powers, including small superscript 2 and 3. "
+            "Use * for multiplication and ** for powers. "
+            "Return JSON with one string field called formula. "
+            "If there is no function of x or the handwriting cannot be read, return an empty formula. "
+            "Never make up an expression."
+        )
     answer, latency_ms = _ollama_generate(message, OLLAMA_TIMEOUT_SECONDS, MODEL)
 
     try:
@@ -450,7 +494,7 @@ def recognize(payload: dict[str, Any]) -> dict[str, Any]:
             detail=detail,
         ) from exc
 
-    return {
+    result = {
         "request_id": payload.get("request_id"),
         "candidate": parsed.source,
         "parameters": list(parsed.parameters),
@@ -458,6 +502,9 @@ def recognize(payload: dict[str, Any]) -> dict[str, Any]:
         "confirmed": False,
         "latency_ms": round(latency_ms),
     }
+    if board_selection:
+        result["polynomial"] = board_polynomial(parsed)
+    return result
 
 
 def _clean_hint_text(value: Any, limit: int) -> str:

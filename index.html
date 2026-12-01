@@ -7,8 +7,8 @@
   <meta name="description" content="Интерактивный экспонат: напишите формулу и исследуйте её график.">
   <title>Умная доска · Экспонат 08</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=7">
-  <script src="/app.js?v=7" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=11">
+  <script src="/app.js?v=12" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#inputScreen">К рабочей области</a>
@@ -137,6 +137,11 @@
                 <input id="coefficientC" type="range" min="-10" max="10" step="0.5" value="0" aria-label="Коэффициент c">
                 <span class="range-labels"><small>−10</small><small>0</small><small>10</small></span>
               </label>
+              <label class="coefficient-card is-unused" data-parameter="d">
+                <span class="coefficient-top"><b>d</b><output id="valueD" for="coefficientD">0</output></span>
+                <input id="coefficientD" type="range" min="-10" max="10" step="0.5" value="0" aria-label="Коэффициент d" disabled>
+                <span class="range-labels"><small>−10</small><small>0</small><small>10</small></span>
+              </label>
             </div>
 
           </aside>
@@ -177,7 +182,14 @@
       </section>
 
       <section class="screen free-screen" id="freeScreen" aria-labelledby="freeTitle" aria-hidden="true" inert>
+        <canvas id="freePlotCanvas" aria-hidden="true"></canvas>
         <canvas id="freeCanvas" tabindex="0" aria-label="Поле для рукописного решения"></canvas>
+        <div id="freeSelection" class="free-selection" hidden aria-hidden="true"></div>
+        <div id="freeGraphs" class="free-graph-layer"></div>
+        <div id="freeGraphPicker" class="free-graph-picker" role="group" aria-label="Графики на доске" hidden></div>
+        <div id="freeSelectionStatus" class="free-selection-status" role="status" hidden>
+          <span></span><button class="board-button" type="button" aria-label="Закрыть сообщение">×</button>
+        </div>
         <div class="free-canvas-placeholder" id="freeCanvasPlaceholder" aria-hidden="true">
           <span>Пишите прямо на доске</span>
           <small>Перо, палец или мышь</small>
@@ -209,9 +221,38 @@
         <div class="free-pen-tools" role="group" aria-label="Инструменты рисования">
           <button class="board-button" id="freePenButton" type="button" aria-pressed="true">Перо</button>
           <button class="board-button eraser-toggle" id="freeEraserButton" type="button" aria-pressed="false">Ластик</button>
+          <button class="board-button" id="freeFrameButton" type="button" aria-pressed="false" title="Выделить формулу и построить график">
+            <span class="frame-icon" aria-hidden="true"></span>Рамка
+          </button>
           <button class="board-button" id="freeQuickUndo" type="button" disabled>Отмена</button>
+          <button class="board-button" id="freeHandButton" type="button" aria-pressed="false" title="Перетащить холст (пробел)">Рука</button>
+        </div>
+        <div class="free-zoom" role="group" aria-label="Масштаб холста">
+          <button class="board-button" id="freeZoomOut" type="button" aria-label="Уменьшить масштаб">−</button>
+          <button class="board-button" id="freeZoomReset" type="button" aria-label="Вернуть масштаб 100%" title="Вернуть масштаб 100%">100%</button>
+          <button class="board-button" id="freeZoomIn" type="button" aria-label="Увеличить масштаб">+</button>
+          <button class="board-button" id="freeZoomFit" type="button" aria-label="Показать всё содержимое" title="Показать всё содержимое">Всё</button>
         </div>
       </section>
+      <template id="freeGraphTemplate">
+        <article class="free-graph-controls" aria-label="Коэффициенты графика">
+          <header class="free-graph-heading">
+            <div>
+              <small>Коэффициенты</small>
+              <strong class="free-graph-equation"></strong>
+            </div>
+            <div class="free-graph-actions">
+              <button class="board-button free-graph-move" type="button" aria-label="Переместить график"
+                aria-description="Перетащите или используйте клавиши со стрелками" title="Переместить график">
+                <span aria-hidden="true">✥</span>
+              </button>
+              <button class="board-button free-graph-close" type="button" aria-label="Удалить график">×</button>
+            </div>
+          </header>
+          <div class="free-graph-sliders"></div>
+          <button class="board-button free-graph-reset" type="button" disabled>Сбросить коэффициенты</button>
+        </article>
+      </template>
     </main>
   </div>
 
@@ -378,7 +419,7 @@
       <ol class="help-steps">
         <li><span>01</span><div><strong>Напишите и проверьте</strong><p>Используйте перо, палец или мышь. После распознавания исправьте запись, если нужно.</p></div></li>
         <li><span>02</span><div><strong>Исследуйте график</strong><p>После подтверждения экран сменится. Двигайте коэффициенты и наблюдайте за линией.</p></div></li>
-        <li><span>03</span><div><strong>Свободный режим</strong><p>Отдельная кнопка в шапке открывает доску для задач по физике, химии, математике и информатике. Выберите науку, опишите условие и получите пошаговые подсказки.</p></div></li>
+        <li><span>03</span><div><strong>Свободный режим</strong><p>Перемещайте холст инструментом «Рука» или удерживая пробел. Масштаб меняется колёсиком и жестом двумя пальцами. Кнопка «Всё» показывает записи и графики.</p></div></li>
       </ol>
       <div class="syntax-box">
         <strong>Поддерживаемая запись</strong>

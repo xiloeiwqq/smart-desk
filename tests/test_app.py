@@ -211,6 +211,31 @@ class HintTests(unittest.TestCase):
 
 
 class ImageTests(unittest.TestCase):
+    def test_returns_numeric_and_symbolic_polynomial_coefficients_for_board_selection(self):
+        png_stub = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + struct.pack(">II", 600, 200)
+        payload = {"image_base64": base64.b64encode(png_stub).decode("ascii"), "board_selection": True}
+        cases = [
+            ("y = 3x − 1", [3, -1]),
+            ("y = 2x² − 3x + 1", [2, -3, 1]),
+            ("y = x³ + 2x² − x + 4", [1, 2, -1, 4]),
+            ("y = 2x² + 5", [2, 0, 5]),
+            ("y = ax³ + bx² + cx + d", [1, 0, 0, 0]),
+        ]
+        for formula, expected in cases:
+            answer = {"response": json.dumps({"formula": formula})}
+            with self.subTest(formula=formula), patch.object(
+                app, "_ollama_generate", return_value=(answer, 12.0)
+            ):
+                self.assertEqual(app.recognize(payload)["polynomial"], expected)
+
+        for formula, code in [("", "OCR_RESPONSE_INVALID"), ("sin(x)", "SELECTION_FUNCTION_UNSUPPORTED")]:
+            answer = {"response": json.dumps({"formula": formula})}
+            with self.subTest(formula=formula), patch.object(
+                app, "_ollama_generate", return_value=(answer, 12.0)
+            ), self.assertRaises(app.BoardError) as context:
+                app.recognize(payload)
+            self.assertEqual(context.exception.code, code)
+
     def test_recognizes_function_with_coefficients_from_full_condition(self):
         png_stub = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + struct.pack(">II", 1200, 420)
         encoded = base64.b64encode(png_stub).decode("ascii")
