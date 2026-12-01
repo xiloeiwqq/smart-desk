@@ -4,27 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f7f9">
-  <meta name="description" content="Интерактивный экспонат: напишите формулу и исследуйте её график.">
+  <meta name="description" content="Интерактивная доска для рукописных решений, анализа задач и построения графиков.">
   <title>Умная доска · Экспонат 08</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=11">
-  <script src="/app.js?v=12" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=12">
+  <script src="/app.js?v=13" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#inputScreen">К рабочей области</a>
+  <a class="skip-link" href="#freeCanvas">К рабочей области</a>
 
   <div class="app-shell">
     <header class="topbar">
-      <a class="brand" href="/" title="Начать заново">
-        <strong>Умная доска</strong>
-      </a>
-
+      <div class="brand">Умная доска</div>
       <div class="topbar-actions">
-        <button class="free-mode-button" id="freeModeButton" type="button" aria-pressed="false" aria-label="Открыть свободный режим с подсказками">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h11l5 5v11H4V4Zm11 0v5h5M8 16l6-6 2 2-6 6H8v-2Z"/></svg>
-          <span>Свободная доска</span>
-        </button>
-        <button class="icon-button swap-button" id="swapPanels" type="button" aria-pressed="false">⇄ <span>Поменять панели</span></button>
         <div class="system-pill" id="systemPill" title="Состояние локальных сервисов">
           <span class="status-dot" aria-hidden="true"></span>
           <span id="systemText">Подключение…</span>
@@ -38,150 +30,8 @@
       </div>
     </header>
 
-    <main class="presentation" id="presentation" data-screen="input">
-      <section class="screen input-screen" id="inputScreen" aria-labelledby="pageTitle">
-        <h1 id="pageTitle" class="sr-only">Умная доска</h1>
-        <div class="input-layout" id="workspace">
-          <div class="board-input-column">
-          <article class="panel write-panel" aria-labelledby="writeTitle">
-            <header class="board-panel-heading">
-              <h2 id="writeTitle">Рукописный ввод</h2>
-              <span id="penState" class="sr-only"><i></i> Перо готово</span>
-              <span id="strokeCount" class="sr-only">Холст пуст</span>
-              <button id="newSessionButton" class="board-button" type="button" hidden>Написать другую</button>
-              <div class="stroke-tools" aria-label="Инструменты доски">
-                <button class="tool-button eraser-toggle" id="writeEraserButton" type="button" aria-label="Ластик" title="Ластик" aria-pressed="false">
-                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 15 8-8 5 5-8 8H4v-5ZM14 5l2-2 5 5-2 2M13 20h8"/></svg>
-                </button>
-                <button class="tool-button" id="undoButton" type="button" disabled>
-                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5M5 12h8a6 6 0 0 1 6 6"/></svg>
-                  Отменить
-                </button>
-                <button class="tool-button" id="clearButton" type="button" disabled>
-                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V3h6v4"/></svg>
-                  Очистить
-                </button>
-              </div>
-            </header>
-            <div class="template-list" id="templateList" aria-label="Примеры">
-              <span>Примеры</span>
-              <button class="template-card" type="button" data-template="square">y = 4x² + 4</button>
-              <button class="template-card" type="button" data-template="cosine">y = 2cos(x) + 1</button>
-            </div>
-            <div class="canvas-wrap" id="writeWrap">
-              <canvas id="writeCanvas" width="1200" height="420" tabindex="0" aria-label="Поле для рукописного ввода формулы"></canvas>
-              <div class="write-placeholder" id="writePlaceholder" aria-hidden="true">
-                <span>Пишите функцию или условие задачи пером</span>
-              </div>
-              <span class="ocr-scan" aria-hidden="true"></span>
-            </div>
-
-            <button class="primary-action recognize-action" id="recognizeButton" type="button" disabled>
-              <span class="button-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8M12 8v8"/></svg>
-              </span>
-              <span><strong>Распознать</strong><small id="ocrButtonHint">локальная модель · данные не покидают компьютер</small></span>
-              <svg class="button-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
-            </button>
-          </article>
-
-          <article class="panel formula-panel" aria-labelledby="formulaTitle">
-            <header class="board-panel-heading">
-              <h2 id="formulaTitle">Проверка формулы</h2>
-              <span id="candidateBadge" class="sr-only"></span>
-              <button id="backButton" class="board-button" type="button" hidden>Исправить</button>
-            </header>
-            <output class="formula-preview" id="formulaPreview">—</output>
-            <div class="formula-field" id="formulaField">
-              <label for="formulaInput">Формула для построения</label>
-              <div class="formula-input-row">
-                <span aria-hidden="true">y =</span>
-                <input id="formulaInput" aria-label="Формула для построения" placeholder="Формула появится после распознавания" maxlength="120" autocomplete="off" spellcheck="false" inputmode="text" aria-describedby="formulaHint">
-                <span class="formula-check" id="formulaCheck" aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>
-                </span>
-              </div>
-              <p id="formulaHint" class="sr-only">Введите функцию через x. Например, 2x² + 1 или 2cos(3x) + 1.</p>
-            </div>
-
-            <button class="confirm-button" id="confirmButton" type="button">
-              <span>Подтвердить и построить</span>
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
-            </button>
-
-            <p class="formula-error" id="formulaError" role="status" hidden></p>
-          </article>
-          <aside class="controls-panel" aria-label="Настройки графика">
-            <div class="controls-heading">
-              <div>
-                <p class="step-label"><span>2</span> Эксперимент</p>
-                <h2>Коэффициенты</h2>
-                <p>Двигайте ползунки — линия изменится сразу</p>
-              </div>
-              <button class="reset-coefficients" id="resetCoefficients" type="button">Сбросить</button>
-            </div>
-
-            <div class="coefficient-grid" id="coefficientGrid">
-              <label class="coefficient-card" data-parameter="a">
-                <span class="coefficient-top"><b>a</b><output id="valueA" for="coefficientA">1</output></span>
-                <input id="coefficientA" type="range" min="-10" max="10" step="0.5" value="1" aria-label="Коэффициент a">
-                <span class="range-labels"><small>−10</small><small>0</small><small>10</small></span>
-              </label>
-              <label class="coefficient-card" data-parameter="b">
-                <span class="coefficient-top"><b>b</b><output id="valueB" for="coefficientB">0</output></span>
-                <input id="coefficientB" type="range" min="-10" max="10" step="0.5" value="0" aria-label="Коэффициент b">
-                <span class="range-labels"><small>−10</small><small>0</small><small>10</small></span>
-              </label>
-              <label class="coefficient-card" data-parameter="c">
-                <span class="coefficient-top"><b>c</b><output id="valueC" for="coefficientC">0</output></span>
-                <input id="coefficientC" type="range" min="-10" max="10" step="0.5" value="0" aria-label="Коэффициент c">
-                <span class="range-labels"><small>−10</small><small>0</small><small>10</small></span>
-              </label>
-              <label class="coefficient-card is-unused" data-parameter="d">
-                <span class="coefficient-top"><b>d</b><output id="valueD" for="coefficientD">0</output></span>
-                <input id="coefficientD" type="range" min="-10" max="10" step="0.5" value="0" aria-label="Коэффициент d" disabled>
-                <span class="range-labels"><small>−10</small><small>0</small><small>10</small></span>
-              </label>
-            </div>
-
-          </aside>
-          <section class="panel graph-notes" id="graphNotes" hidden>
-            <label for="notesInput">Заметки к решению</label>
-            <textarea id="notesInput" rows="2"></textarea>
-            <button class="board-button" id="insertFormula" type="button">Вставить текущую формулу</button>
-          </section>
-          </div>
-          <article class="panel graph-panel" id="graphScreen" aria-labelledby="graphTitle">
-            <header class="board-panel-heading">
-              <h2 id="graphTitle">График</h2>
-              <div class="graph-equation"><div class="equation-chip" id="equationChip">y = …</div><span class="stale-badge">устарело</span></div>
-            </header>
-            <div class="graph-wrap" id="graphWrap">
-              <canvas id="graphCanvas" width="1000" height="540" role="img" aria-label="Координатная плоскость для графика функции"></canvas>
-              <div class="graph-empty" id="graphEmpty">
-                <div class="empty-orbit" aria-hidden="true"><span></span><i></i></div>
-                <strong>График появится здесь</strong>
-                <small>Напишите формулу, проверьте распознавание и подтвердите её.</small>
-                <ol class="mode-progress" aria-label="Этапы работы">
-                  <li id="progressCompose"><span>1</span><b>Напишите</b></li>
-                  <li id="progressConfirm"><span>2</span><b>Подтвердите</b></li>
-                  <li id="progressExplore"><span>3</span><b>Исследуйте</b></li>
-                </ol>
-              </div>
-              <div class="graph-tooltip" id="graphTooltip" role="status" aria-live="polite"></div>
-            </div>
-
-            <div class="graph-meta">
-              <span><i class="legend-line" aria-hidden="true"></i><b id="graphFormulaLabel">y = a·x + b</b></span>
-              <span class="original-legend" id="originalLegend" hidden></span>
-              <span id="pointStat">401 точка</span>
-              <span id="gapStat">Разрывов нет</span>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <section class="screen free-screen" id="freeScreen" aria-labelledby="freeTitle" aria-hidden="true" inert>
+    <main class="presentation">
+      <section class="free-screen" id="freeScreen" aria-labelledby="freeTitle">
         <canvas id="freePlotCanvas" aria-hidden="true"></canvas>
         <canvas id="freeCanvas" tabindex="0" aria-label="Поле для рукописного решения"></canvas>
         <div id="freeSelection" class="free-selection" hidden aria-hidden="true"></div>
@@ -355,7 +205,6 @@
           <section class="hint-formula" id="hintFormulaSection">
             <small>Ключевая формула / закон</small>
             <code id="hintFormula"></code>
-            <button class="board-button" id="hintGraphButton" type="button" hidden>Перенести на доску формул</button>
           </section>
 
           <section class="hint-answer" id="hintAnswerSection">
@@ -412,23 +261,18 @@
       <header>
         <div>
           <p class="eyebrow"><span>Подсказка</span> Как пользоваться</p>
-          <h2 id="helpTitle">Два режима доски</h2>
+          <h2 id="helpTitle">Свободная доска</h2>
         </div>
         <button class="dialog-close" value="close" aria-label="Закрыть">×</button>
       </header>
       <ol class="help-steps">
-        <li><span>01</span><div><strong>Напишите и проверьте</strong><p>Используйте перо, палец или мышь. После распознавания исправьте запись, если нужно.</p></div></li>
-        <li><span>02</span><div><strong>Исследуйте график</strong><p>После подтверждения экран сменится. Двигайте коэффициенты и наблюдайте за линией.</p></div></li>
-        <li><span>03</span><div><strong>Свободный режим</strong><p>Перемещайте холст инструментом «Рука» или удерживая пробел. Масштаб меняется колёсиком и жестом двумя пальцами. Кнопка «Всё» показывает записи и графики.</p></div></li>
+        <li><span>01</span><div><strong>Пишите на холсте</strong><p>Используйте перо, палец или мышь. Ластик стирает часть записи, а «Отмена» отменяет последнее действие.</p></div></li>
+        <li><span>02</span><div><strong>Постройте график</strong><p>Выделите рукописную формулу инструментом «Рамка». После распознавания двигайте ползунки коэффициентов, чтобы менять график.</p></div></li>
+        <li><span>03</span><div><strong>Перемещайте холст</strong><p>Перемещайте холст инструментом «Рука» или удерживая пробел. Масштаб меняется колёсиком и жестом двумя пальцами. Кнопка «Всё» показывает записи и графики.</p></div></li>
       </ol>
-      <div class="syntax-box">
-        <strong>Поддерживаемая запись</strong>
-        <p><code>2x² − 3x + 1</code> · <code>2cos(3x) + 1</code> · <code>sqrt(x)</code></p>
-        <small>Поддерживаются десятичные запятые и целые степени от −2 до 4.</small>
-      </div>
       <div class="shortcut-list">
         <span><kbd>Ctrl</kbd> + <kbd>Z</kbd> отменить действие на холсте</span>
-        <span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> построить / подсказка</span>
+        <span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> получить подсказку</span>
       </div>
       <button class="dialog-primary" value="close">Понятно, начать</button>
     </form>
